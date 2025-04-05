@@ -1,0 +1,9 @@
+# Environment
+.env
+
+# IDEs and editors
+.cursor/
+.vscode/
+
+# MacOS
+.DS_Store

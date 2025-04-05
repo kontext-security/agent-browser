@@ -1,9 +1,9 @@
 package app
 
 import (
+	"github.com/co-browser/agent-browser/internal/log"
 	"github.com/co-browser/agent-browser/internal/web"
 	"github.com/co-browser/agent-browser/internal/web/handlers"
-	"github.com/co-browser/agent-browser/pkg/log"
 	"go.uber.org/fx"
 )
 

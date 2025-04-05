@@ -5,14 +5,16 @@
 
 BINARY_NAME=agent-browser
 CMD_PATH=./cmd/agent-browser
+OUTPUT_DIR=out
+BINARY_PATH=$(OUTPUT_DIR)/$(BINARY_NAME)
 
 help:
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Targets:"
 	@echo "  help       Show this help message (default)."
-	@echo "  build      Build the Go application binary."
-	@echo "  run        Build and run the Go application."
+	@echo "  build      Build the Go application binary into $(OUTPUT_DIR)/."
+	@echo "  run        Build and run the Go application from $(OUTPUT_DIR)/."
 	@echo "  generate   Generate code (e.g., templ files)."
 	@echo "  test       Run Go tests."
 	@echo "  fmt        Format Go and templ code."
@@ -20,12 +22,13 @@ help:
 	@echo "  tidy       Tidy Go module files."
 
 build: generate
-	@echo "Building $(BINARY_NAME)..."
-	@go build -o $(BINARY_NAME) $(CMD_PATH)/main.go
+	@echo "Building $(BINARY_NAME) into $(OUTPUT_DIR)/..."
+	@mkdir -p $(OUTPUT_DIR) # Ensure output directory exists
+	@go build -o $(BINARY_PATH) $(CMD_PATH)
 
 run: build
-	@echo "Running $(BINARY_NAME)..."
-	@./$(BINARY_NAME)
+	@echo "Running $(BINARY_NAME) from $(OUTPUT_DIR)/..."
+	@$(BINARY_PATH)
 
 generate:
 	@echo "Generating templ files..."

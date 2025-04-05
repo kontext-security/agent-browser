@@ -28,3 +28,6 @@ agent-browser
 
 # MacOS
 .DS_Store
+
+# Binaries and build artifacts
+out/

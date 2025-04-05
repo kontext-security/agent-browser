@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/co-browser/agent-browser/pkg/log"
+	"github.com/co-browser/agent-browser/internal/log"
 	"go.uber.org/fx"
 )
 
@@ -13,7 +13,7 @@ import (
 func NewMux(uiHandler http.Handler /* add apiHandler http.Handler later */) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Define routes here
-	mux.Handle("/", uiHandler)
+	mux.Handle("/ui", uiHandler)
 	// TODO: Add routes for API handlers
 	// mux.Handle("/api/", apiHandler)
 	return mux

@@ -33,7 +33,7 @@ func NewServer(mux *http.ServeMux) *http.Server {
 // Renamed to be exported.
 func RegisterWebServerHooks(lifecycle fx.Lifecycle, server *http.Server, logger log.Logger) {
 	lifecycle.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error {
+		OnStart: func(_ context.Context) error {
 			go func() {
 				logger.Info().Str("addr", server.Addr).Msg("Starting HTTP server")
 				if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -50,7 +50,7 @@ fmt:
 
 tidy:
 	@echo "Tidying modules..."
-	@GOPRIVATE=github.com/co-browser/agent-browser go mod tidy
+	@go mod tidy
 
 lint:
 	@echo "Linting code... (requires golangci-lint)"

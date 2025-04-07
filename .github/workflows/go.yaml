@@ -14,10 +14,6 @@ jobs:
   build:
     name: Build & Test
     runs-on: ubuntu-latest
-
-    # Set GOPRIVATE to prevent fetching internal packages externally
-    env:
-      GOPRIVATE: github.com/co-browser/agent-browser
       
     steps:
       - name: Check out code

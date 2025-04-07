@@ -35,6 +35,9 @@ jobs:
       - name: Setup tools
         run: make setup
 
+      - name: Generate templates
+        run: make generate
+
       - name: Tidy modules
         run: make tidy
 

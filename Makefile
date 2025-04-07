@@ -1,4 +1,4 @@
-.PHONY: help build run test fmt lint generate tidy all
+.PHONY: help build run test fmt lint generate tidy setup
 
 # Default goal when 'make' is run without arguments
 .DEFAULT_GOAL := help
@@ -13,13 +13,18 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@echo "  help       Show this help message (default)."
+	@echo "  setup      Install required tools (templ, golangci-lint)."
 	@echo "  build      Build the Go application binary into $(OUTPUT_DIR)/."
 	@echo "  run        Build and run the Go application from $(OUTPUT_DIR)/."
 	@echo "  generate   Generate code (e.g., templ files)."
 	@echo "  test       Run Go tests."
 	@echo "  fmt        Format Go and templ code."
-	@echo "  lint       Run golangci-lint (requires installation)."
 	@echo "  tidy       Tidy Go module files."
+	@echo "  lint       Run golangci-lint (requires installation)."
+
+setup:
+	@echo "Running setup script..."
+	@./scripts/setup.sh
 
 build: generate
 	@echo "Building $(BINARY_NAME) into $(OUTPUT_DIR)/..."
@@ -49,4 +54,4 @@ tidy:
 
 lint:
 	@echo "Linting code... (requires golangci-lint)"
-	@golangci-lint run 
+	@golangci-lint run

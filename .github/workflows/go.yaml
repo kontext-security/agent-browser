@@ -1,0 +1,45 @@
+---
+name: Go CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21' # Or your desired Go version
+
+      - name: Setup tools
+        run: make setup
+
+      - name: Tidy modules
+        run: make tidy
+
+      - name: Check formatting
+        run: |
+          make fmt
+          # Check if git status is clean after formatting
+          if ! git diff --exit-code; then
+            echo "Code is not formatted correctly. Run 'make fmt' locally."
+            exit 1
+          fi
+
+      - name: Lint code
+        run: make lint
+
+      - name: Run tests
+        run: make test
+
+      - name: Build application
+        run: make build 

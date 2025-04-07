@@ -50,15 +50,12 @@ jobs:
 
       - name: Run tests
         run: make test
-        # Show test coverage if any tests exist
-        if: success()
         continue-on-error: true
 
       - name: Build application
         run: make build
         
       - name: Archive build artifacts
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: agent-browser-binary

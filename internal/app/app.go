@@ -1,3 +1,4 @@
+// Package app provides the core application setup using Fx.
 package app
 
 import (

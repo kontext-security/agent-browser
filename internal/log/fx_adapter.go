@@ -1,3 +1,4 @@
+// Package log provides an adapter for Fx logging using zerolog.
 package log
 
 import (

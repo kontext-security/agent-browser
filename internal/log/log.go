@@ -1,3 +1,4 @@
+// Package log provides logging utilities and Fx integration.
 package log
 
 import (

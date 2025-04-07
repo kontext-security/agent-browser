@@ -1,3 +1,4 @@
+// Package web provides web server setup and HTTP utilities.
 package web
 
 import (
@@ -41,9 +42,9 @@ func RegisterWebServerHooks(lifecycle fx.Lifecycle, server *http.Server, logger 
 			}()
 			return nil
 		},
-		OnStop: func(ctx context.Context) error {
+		OnStop: func(_ context.Context) error {
 			logger.Info().Msg("Shutting down HTTP server...")
-			return server.Shutdown(ctx)
+			return server.Shutdown(context.Background())
 		},
 	})
 }

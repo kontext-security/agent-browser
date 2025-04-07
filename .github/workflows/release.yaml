@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+# Define default permissions as read-only
+permissions: read-all
+
 jobs:
   release:
     runs-on: ubuntu-latest

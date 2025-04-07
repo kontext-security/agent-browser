@@ -7,10 +7,15 @@ on:
   pull_request:
     branches: [main]
 
+# Define default permissions as read-only
+permissions: read-all
+
 jobs:
   build:
     name: Build & Test
     runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/co-browser/agent-browser
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -18,7 +23,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21' # Or your desired Go version
+          go-version: '1.24'
 
       - name: Setup tools
         run: make setup

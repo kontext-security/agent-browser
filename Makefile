@@ -48,7 +48,7 @@ fmt:
 	@templ fmt .
 	@gofmt -s -w .
 
-tidy:
+tidy: generate
 	@echo "Tidying modules..."
 	@go mod tidy
 

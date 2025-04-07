@@ -5,6 +5,7 @@
 DISABLE_LINTERS:
   - SPELL_CSPELL
   - SPELL_LYCHEE
+  - GO_GOLANGCI_LINT  # Disabled due to Go version mismatch - we run this in our separate go.yaml workflow
 
 DISABLE_ERRORS_LINTERS:
   - COPYPASTE_JSCPD

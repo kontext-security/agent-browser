@@ -1,0 +1,32 @@
+// Package handlers provides HTTP request handlers for the web interface.
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/co-browser/agent-browser/internal/log"
+	"github.com/co-browser/agent-browser/internal/web/templates"
+)
+
+// UIHandler holds dependencies for UI handlers.
+type UIHandler struct {
+	log log.Logger
+}
+
+// NewUIHandler creates a handler for serving the main UI page.
+// It now requires a logger.
+func NewUIHandler(logger log.Logger) http.Handler {
+	h := &UIHandler{log: logger}
+	return http.HandlerFunc(h.serveIndex)
+}
+
+// serveIndex handles requests for the main UI page.
+func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
+	err := templates.IndexPage().Render(r.Context(), w)
+	if err != nil {
+		// Use the injected logger
+		h.log.Error().Err(err).Msg("failed to render index page template")
+		http.Error(w, "failed to render page", http.StatusInternalServerError)
+		// Removed old comment: // Consider logging the error as well: log.Printf(\"Error rendering template: %v\", err)
+	}
+}

@@ -61,23 +61,6 @@ func setupMCPClient(t *testing.T, url string) *MCPConnection {
 	}
 }
 
-func checkConnection(t *testing.T, conn *MCPConnection) error {
-	t.Log("Checking connection status...")
-	// Create a context with a short timeout for the check
-	checkCtx, cancel := context.WithTimeout(conn.ctx, 5*time.Second)
-	defer cancel()
-
-	// Try a simple ListTools request to verify connection
-	toolsRequest := mcp.ListToolsRequest{}
-	_, err := conn.client.ListTools(checkCtx, toolsRequest)
-	if err != nil {
-		t.Logf("Connection check failed: %v", err)
-		return err
-	}
-	t.Log("Connection check successful")
-	return nil
-}
-
 func TestMultipleMCPServers(t *testing.T) {
 	// Define our MCP servers
 	servers := []string{

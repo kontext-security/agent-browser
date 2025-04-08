@@ -57,13 +57,6 @@ func (c *MCPConnection) getTools() []mcp.Tool {
 	return c.tools
 }
 
-// updateTools updates the tools list in a thread-safe way
-func (c *MCPConnection) updateTools(tools []mcp.Tool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.tools = tools
-}
-
 // remoteConnections stores active connections to remote servers
 var remoteConnections = make(map[string]*MCPConnection)
 var connectionsMutex sync.RWMutex

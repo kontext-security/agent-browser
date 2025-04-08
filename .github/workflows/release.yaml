@@ -6,8 +6,10 @@ on:
     branches:
       - main
 
-# Define default permissions as read-only
-permissions: read-all
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
 
 jobs:
   release:

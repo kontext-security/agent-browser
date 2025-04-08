@@ -50,9 +50,9 @@ jobs:
 
       - name: Run tests
         run: make test
-        continue-on-error: true
 
       - name: Build application
+        if: ${{ !cancelled() }}
         run: make build
         
       - name: Archive build artifacts

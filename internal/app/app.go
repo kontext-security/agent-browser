@@ -86,11 +86,10 @@ var BackendModule = fx.Module("backend",
 // MCPClientModule provides the MCP client (distinct from server frontend).
 var MCPClientModule = fx.Module("mcp_client",
 	fx.Provide(
-		mcp.NewServer,
+		mcp.NewMCPServer,
+		mcp.NewSSEServer,
 	),
-	fx.Invoke(func(server *mcp.Server, lc fx.Lifecycle) error {
-		return server.Start(lc)
-	}),
+	fx.Invoke(mcp.RegisterMCPServerHooks),
 )
 
 // UpdaterModule provides the tool and server updater service.

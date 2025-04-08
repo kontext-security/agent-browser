@@ -1,60 +1,38 @@
 package templates
 
-import "github.com/co-browser/agent-browser/internal/backend/models"
+import "github.com/co-browser/agent-browser/internal/web/templates/blocks"
 
-templ IndexPage(servers []models.MCPServer) {
+templ IndexPage() {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="light">
+	<html lang="en">
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-			<title>Agent Browser UI</title>
-			<link href="https://cdn.jsdelivr.net/npm/daisyui@4.10.1/dist/full.min.css" rel="stylesheet" type="text/css"/>
-			<script src="https://cdn.tailwindcss.com"></script>
-			<script src="https://unpkg.com/htmx.org@1.9.10/dist/htmx.min.js"></script>
-			<script src="https://unpkg.com/htmx.org@1.9.10/dist/ext/sse.js"></script>
+			<title>MCP Aggregator</title>
+			<style>
+      	html, body {
+        	height: 100%;
+          margin: 0;
+        }
+
+        body {
+          display: flex;
+          flex-direction: column;
+          min-height: 100vh;
+        }
+
+        main {
+          flex: 1;
+        }
+    	</style>
 		</head>
-		<body class="bg-base-100">
-			<div class="container mx-auto px-4 py-8">
-				<h1 class="text-3xl font-bold mb-6">Agent Browser Control Panel</h1>
-				<!-- SSE Connection -->
-				<div hx-ext="sse" sse-connect="/api/events">
-					<!-- Server list is rendered separately, tbody below listens for updates -->
-					@ServerListComponent(servers)
-				</div>
-				<!-- Add Server Form -->
-				<div class="mt-8 p-6 bg-base-200 rounded-lg shadow-md">
-					<h2 class="text-xl font-semibold mb-4">Add New MCP Server</h2>
-					<form
-						hx-post="/api/mcp/servers"
-						hx-target="#server-list-body"
-						hx-swap="innerHTML"
-						hx-indicator="#add-server-indicator"
-						hx-on:after-request="if(event.detail.successful) this.reset()"
-						class="space-y-4"
-					>
-						<div>
-							<label for="name" class="label">
-								<span class="label-text">Server Name</span>
-							</label>
-							<input id="name" type="text" name="name" placeholder="e.g., Development Server" class="input input-bordered w-full max-w-xs" required/>
-						</div>
-						<div>
-							<label for="url" class="label">
-								<span class="label-text">Server URL</span>
-							</label>
-							<input id="url" type="url" name="url" placeholder="e.g., http://localhost:8081" class="input input-bordered w-full max-w-xs" required/>
-						</div>
-						<div class="flex items-center space-x-2">
-							<button type="submit" class="btn btn-primary">
-								Add Server
-							</button>
-							<span id="add-server-indicator" class="loading loading-spinner loading-md htmx-indicator"></span>
-						</div>
-						<div id="add-server-error" class="text-red-500 mt-2"></div> <!-- Placeholder for error messages -->
-					</form>
-				</div>
-			</div>
+		<body style="margin: 0">
+			@blocks.Header("Welcome to MCP Aggregator")
+			<main>
+				<!-- Add more content here -->
+			</main>
+			@blocks.Footer("Footer")
 		</body>
 	</html>
 }

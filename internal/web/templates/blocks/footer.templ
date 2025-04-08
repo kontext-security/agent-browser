@@ -1,0 +1,13 @@
+package blocks
+
+css footer() {
+	background-color: #333;
+	color: #fff;
+	padding: 20px;
+}
+
+templ Footer(content string) {
+	<footer class={ footer() } data-testid="footer">
+		<p>{ content }</p>
+	</footer>
+}

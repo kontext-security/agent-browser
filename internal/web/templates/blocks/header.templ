@@ -1,0 +1,17 @@
+package blocks
+
+css header() {
+	background-color: #333;
+	color: #fff;
+	padding: 20px 16px;
+}
+
+css title() {
+	margin: 0;
+}
+
+templ Header(name string) {
+	<header class={ header() } data-testid="header">
+		<h1 class={ title() }>{ name }</h1>
+	</header>
+}

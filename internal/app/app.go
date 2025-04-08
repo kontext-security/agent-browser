@@ -11,8 +11,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/config"
 	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
-	"github.com/co-browser/agent-browser/internal/mcp/client"
-	"github.com/co-browser/agent-browser/internal/updater"
+	"github.com/co-browser/agent-browser/internal/mcp"
 	"github.com/co-browser/agent-browser/internal/web"
 	"github.com/co-browser/agent-browser/internal/web/handlers"
 
@@ -87,8 +86,11 @@ var BackendModule = fx.Module("backend",
 // MCPClientModule provides the MCP client (distinct from server frontend).
 var MCPClientModule = fx.Module("mcp_client",
 	fx.Provide(
-		client.NewHTTPClient,
+		mcp.NewServer,
 	),
+	fx.Invoke(func(server *mcp.Server, lc fx.Lifecycle) error {
+		return server.Start(lc)
+	}),
 )
 
 // UpdaterModule provides the tool and server updater service.

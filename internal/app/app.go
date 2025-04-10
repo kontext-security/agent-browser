@@ -65,7 +65,7 @@ var DatabaseModule = fx.Module("database",
 // ConfigModule provides configuration loading services.
 var ConfigModule = fx.Module("config",
 	fx.Provide(
-		config.NewExporter,
+		mcp.NewMCPConfig,
 	),
 )
 
@@ -86,8 +86,7 @@ var BackendModule = fx.Module("backend",
 // MCPClientModule provides the MCP client (distinct from server frontend).
 var MCPClientModule = fx.Module("mcp_client",
 	fx.Provide(
-		mcp.NewMCPServer,
-		mcp.NewSSEServer,
+		mcp.NewMCPComponents,
 	),
 	fx.Invoke(mcp.RegisterMCPServerHooks),
 )

@@ -1,0 +1,10 @@
+package templates
+
+import "github.com/co-browser/agent-browser/internal/web/templates/blocks"
+
+type AddPageProps struct {
+}
+
+templ AddPage(props AddPageProps) {
+	@blocks.Main(blocks.AddServerForm())
+}

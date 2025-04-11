@@ -23,12 +23,13 @@ func NewMux(uiHandler http.Handler /* add apiHandler http.Handler later */) *htt
 	return mux
 }
 
+
 // NewServer creates the main HTTP server instance.
 func NewServer(mux *http.ServeMux) *http.Server {
 	// TODO: Make address configurable
 	return &http.Server{
 		Addr:    ":8080",
-		Handler: mux,
+		Handler: middleware.StripTrailingSlash(mux),
 	}
 }
 

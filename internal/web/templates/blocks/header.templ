@@ -6,12 +6,18 @@ css header() {
 	padding: 20px 16px;
 }
 
-css title() {
+css headerTitle() {
 	margin: 0;
+}
+
+css headerLink() {
+	text-decoration: none;
+	text-transform: none;
+	color: inherit;
 }
 
 templ Header(name string) {
 	<header class={ header() } data-testid="header">
-		<h1 class={ title() }>{ name }</h1>
+		<a class={ headerLink() } href="/ui"><h1 class={ headerTitle() }>{ name }</h1></a>
 	</header>
 }

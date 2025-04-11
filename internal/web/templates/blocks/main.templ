@@ -1,0 +1,35 @@
+package blocks
+
+templ Main(component templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>MCP Aggregator</title>
+			<style>
+      	html, body {
+        	height: 100%;
+          margin: 0;
+        }
+
+        body {
+          display: flex;
+          flex-direction: column;
+          min-height: 100vh;
+        }
+
+        main {
+          flex: 1;
+        }
+    	</style>
+		</head>
+		<body style="margin: 0">
+			@Header("Welcome to MCP Aggregator")
+			<main>
+				@component
+			</main>
+			@Footer("Footer")
+		</body>
+	</html>
+}

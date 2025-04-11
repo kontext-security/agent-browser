@@ -1,0 +1,81 @@
+package blocks
+
+import (
+	"github.com/co-browser/agent-browser/internal/web/domain"
+	"github.com/co-browser/agent-browser/internal/web/templates/components"
+)
+
+css serverSection() {
+	padding: 20px 16px;
+}
+
+css serverTitle() {
+	margin: 0;
+}
+
+css serverList() {
+	list-style-type: none;
+	padding: 0;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	align-items: center;
+	gap: 16px;
+}
+
+css serverListItem() {
+	background-color: #444;
+	color: #fff;
+	padding: 10px;
+	margin: 5px 0;
+	border-radius: 4px;
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	gap: 16px;
+}
+
+css serverListItemWrapper() {
+	display: flex;
+	flex-direction: column;
+}
+
+css serverListItemName() {
+	display: block;
+	font-weight: bold;
+}
+
+css serverListItemIP() {
+	display: block;
+	font-size: 0.9em;
+	font-style: italic;
+}
+
+css serverSectionHeader() {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+templ Servers(servers []domain.ServerItem) {
+	<section class={ serverSection() }>
+		<div class={ serverSectionHeader() }>
+			<h2 class={ serverTitle() }>MCP servers</h2>
+			@components.Link("Add server", "/ui/add")
+		</div>
+		<ul class={ serverList() } data-testid="servers">
+			for _, item := range servers {
+				@Server(item)
+			}
+		</ul>
+	</section>
+}
+
+templ Server(server domain.ServerItem) {
+	<li class={ serverListItem() }>
+		<div class={ serverListItemWrapper() }>
+			<strong class={ serverListItemName() }>{ server.Name }</strong>
+			<div class={ serverListItemIP() }>{ server.IP }</div>
+		</div>
+		@components.Button(components.ButtonProps{Label: "Remove", Type: "button"})
+	</li>
+}

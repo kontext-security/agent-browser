@@ -1,0 +1,16 @@
+package components
+
+css link() {
+	text-decoration: none;
+	text-transform: none;
+	color: inherit;
+	background-color: #007bff;
+	color: white;
+	padding: 4px 20px;
+	border-radius: 4px;
+	display: block;
+}
+
+templ Link(name string, href templ.SafeURL) {
+	<a class={ link() } href={ href }>{ name }</a>
+}

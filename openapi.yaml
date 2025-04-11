@@ -88,6 +88,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/MCPServer'
+                maxItems: 1000
   
   /api/mcp/servers/{id}:
     parameters:

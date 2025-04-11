@@ -35,20 +35,24 @@ jobs:
         run: make tidy
 
       - name: Check formatting
+        if: ${{ !cancelled() }}  
         run: |
           make fmt
           FORMAT_DIFF=$(git diff)
           if [ -n "$FORMAT_DIFF" ]; then
             echo "Code is not formatted correctly. Run 'make fmt' locally."
             echo "The following files need formatting:"
-            git diff --name-only
+            git diff --name-only  
+            echo "The following files are formatted:"
             exit 1
           fi
 
       - name: Lint code
+        if: ${{ !cancelled() }}  
         run: make lint
 
       - name: Run tests
+        if: ${{ !cancelled() }}
         run: make test
 
       - name: Build application

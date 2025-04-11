@@ -1,0 +1,86 @@
+package events
+
+import (
+	"time"
+
+	"github.com/co-browser/agent-browser/internal/backend/models"
+)
+
+// EventType identifies the type of an event.
+type EventType string
+
+const (
+	ServerAdded   EventType = "server.added"
+	ServerRemoved EventType = "server.removed"
+	ToolsUpdated  EventType = "tools.updated" // Indicates tools for a specific server were updated
+	// Add more event types as needed
+)
+
+// Event is the interface that all event types must implement.
+type Event interface {
+	Type() EventType
+	Timestamp() time.Time
+}
+
+// baseEvent provides common fields for all events.
+type baseEvent struct {
+	eventType EventType
+	timestamp time.Time
+}
+
+func newBaseEvent(eventType EventType) baseEvent {
+	return baseEvent{
+		eventType: eventType,
+		timestamp: time.Now(),
+	}
+}
+
+func (e baseEvent) Type() EventType      { return e.eventType }
+func (e baseEvent) Timestamp() time.Time { return e.timestamp }
+
+// --- Specific Event Structs ---
+
+// ServerAddedEvent is published when a new MCP server is added.
+type ServerAddedEvent struct {
+	baseEvent
+	Server models.MCPServer
+}
+
+func NewServerAddedEvent(server models.MCPServer) *ServerAddedEvent {
+	return &ServerAddedEvent{
+		baseEvent: newBaseEvent(ServerAdded),
+		Server:    server,
+	}
+}
+
+// ServerRemovedEvent is published when an MCP server is removed.
+type ServerRemovedEvent struct {
+	baseEvent
+	ServerID  int64
+	ServerURL string // Include URL for potential listeners that don't have the ID cached
+}
+
+func NewServerRemovedEvent(serverID int64, serverURL string) *ServerRemovedEvent {
+	return &ServerRemovedEvent{
+		baseEvent: newBaseEvent(ServerRemoved),
+		ServerID:  serverID,
+		ServerURL: serverURL,
+	}
+}
+
+// ToolsUpdatedEvent is published when the updater successfully fetches and processes tools for a server.
+type ToolsUpdatedEvent struct {
+	baseEvent
+	ServerID     int64
+	FetchedCount int // How many tools were in the fetched list (can be 0)
+	// TODO: Optionally include added/updated counts if ProcessFetchedTools can return them
+	// TODO: Optionally include list of changed tool IDs/names?
+}
+
+func NewToolsUpdatedEvent(serverID int64, fetchedCount int) *ToolsUpdatedEvent {
+	return &ToolsUpdatedEvent{
+		baseEvent:    newBaseEvent(ToolsUpdated),
+		ServerID:     serverID,
+		FetchedCount: fetchedCount,
+	}
+}

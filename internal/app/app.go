@@ -2,70 +2,138 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/co-browser/agent-browser/internal/backend"
+	"github.com/co-browser/agent-browser/internal/backend/database"
+	"github.com/co-browser/agent-browser/internal/config"
+	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
+	"github.com/co-browser/agent-browser/internal/mcp/client"
+	"github.com/co-browser/agent-browser/internal/updater"
 	"github.com/co-browser/agent-browser/internal/web"
 	"github.com/co-browser/agent-browser/internal/web/handlers"
+
 	"go.uber.org/fx"
 )
 
 // CoreModules bundles the main application components for fx.
 var CoreModules = fx.Options(
-	CommonModule,
+	LogModule,
+	DatabaseModule,
 	ConfigModule,
+	EventsModule,
 	BackendModule,
-	MCPModule,
+	MCPClientModule,
 	UpdaterModule,
 	WebModule,
-	// Add other core modules like SyncModule if needed
+	// TODO: Add MCP Server Frontend module
+	// TODO: Add Sync Daemon module
 )
 
-// CommonModule provides common dependencies like logging.
-var CommonModule = fx.Module("common",
+// LogModule provides common dependencies like logging.
+var LogModule = fx.Module("logger",
 	fx.Provide(
 		log.NewLogger,
+	),
+)
+
+// DatabaseModule provides the database dependency.
+var DatabaseModule = fx.Module("database",
+	fx.Provide(
+		func(lc fx.Lifecycle, logger log.Logger) (database.DBInterface, error) {
+			dbPath := "agent-browser.db"
+			db, err := database.New(dbPath)
+			if err != nil {
+				logger.Error().Err(err).Str("dbPath", dbPath).Msg("Failed to initialize database")
+				return nil, err
+			}
+
+			lc.Append(fx.Hook{
+				OnStop: func(ctx context.Context) error {
+					logger.Info().Msg("Closing database connection...")
+					return db.Close()
+				},
+			})
+			logger.Info().Str("dbPath", dbPath).Msg("Database initialized")
+			return db, nil
+		},
 	),
 )
 
 // ConfigModule provides configuration loading services.
 var ConfigModule = fx.Module("config",
 	fx.Provide(
-	// config.NewConfigLoader, // Example placeholder
+		config.NewExporter,
 	),
 )
 
-// BackendModule provides the backend service and its dependencies (like DB).
+// EventsModule provides the event bus.
+var EventsModule = fx.Module("events",
+	fx.Provide(events.NewBus),
+)
+
+// BackendModule provides the backend service.
 var BackendModule = fx.Module("backend",
 	fx.Provide(
-	// backend.NewDB,          // Example placeholder
-	// backend.NewService,     // Example placeholder
+		func(db database.DBInterface, bus events.Bus, logger log.Logger) backend.Service {
+			return backend.NewService(db, bus, logger)
+		},
 	),
 )
 
-// MCPModule provides the MCP server frontend and its dependencies.
-var MCPModule = fx.Module("mcp",
+// MCPClientModule provides the MCP client (distinct from server frontend).
+var MCPClientModule = fx.Module("mcp_client",
 	fx.Provide(
-	// mcp.NewClient,    // Example placeholder
-	// mcp.NewServer,    // Example placeholder
+		client.NewHTTPClient,
 	),
 )
 
 // UpdaterModule provides the tool and server updater service.
 var UpdaterModule = fx.Module("updater",
 	fx.Provide(
-	// updater.NewService, // Example placeholder
+		func(bs backend.Service, mc client.Client, bus events.Bus, logger log.Logger) updater.Service {
+			pollInterval := 5 * time.Minute
+			logger.Info().Dur("pollInterval", pollInterval).Msg("Creating Updater Service")
+			return updater.NewService(bs, mc, bus, logger, pollInterval)
+		},
 	),
+	fx.Invoke(func(lc fx.Lifecycle, us updater.Service, logger log.Logger) {
+		lc.Append(fx.Hook{
+			OnStart: func(ctx context.Context) error {
+				logger.Info().Msg("Registering Updater Service start hook")
+				us.Start(ctx)
+				return nil
+			},
+			OnStop: func(ctx context.Context) error {
+				logger.Info().Msg("Registering Updater Service stop hook")
+				us.Stop()
+				return nil
+			},
+		})
+	}),
 )
 
-// WebModule provides the web server, UI handlers, and API handlers.
+// WebModule provides the web server components
 var WebModule = fx.Module("web",
 	fx.Provide(
+		// Provide UI handler
 		handlers.NewUIHandler,
-		// handlers.NewAPIHandler,
+		// Provide API handlers
+		func(bs backend.Service, us updater.Service, ce *config.Exporter, logger log.Logger) *handlers.APIHandlers {
+			return handlers.NewAPIHandlers(bs, us, ce, logger)
+		},
+		// Provide HTTP mux using web package
 		web.NewMux,
+		// Provide HTTP server using web package
 		web.NewServer,
 	),
+	// Register API handlers with the router
+	fx.Invoke(func(router *http.ServeMux, apiHandlers *handlers.APIHandlers) {
+		apiHandlers.RegisterRoutes(router)
+	}),
+	// Register web server lifecycle hooks
 	fx.Invoke(web.RegisterWebServerHooks),
 )
-
-// --- Placeholders for other modules like Sync ---
-// var SyncModule = fx.Module("sync", ...)

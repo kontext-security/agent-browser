@@ -5,7 +5,6 @@ import (
 	"github.com/co-browser/agent-browser/internal/log"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
-	// No longer need context, errors, net/http, or log imports directly here
 )
 
 func main() {
@@ -14,12 +13,11 @@ func main() {
 	fxApp := fx.New(
 		app.CoreModules,
 
-		// Configure Fx to use our custom zerolog logger
+		// Configure Fx to use our custom log.Logger via the adapter
 		fx.WithLogger(func(logger log.Logger) fxevent.Logger {
 			// Use the adapter we created
 			return log.NewFxZerologAdapter(logger)
 		}),
-		// Remove old comment: // Add fx.NopLogger() here for quiet startup, or fx.WithLogger(...) for custom fx logging
 	)
 
 	// Run the application.

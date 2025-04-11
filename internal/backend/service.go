@@ -11,9 +11,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/log" // Import log
 )
 
-// ... Service interface ...
-
-// service implements the Service interface.
+// Service provides backend operations for managing MCP servers and tools.
 type Service struct {
 	db     database.DBInterface
 	bus    events.Bus
@@ -29,6 +27,8 @@ func NewService(db database.DBInterface, bus events.Bus, logger log.Logger) Serv
 	}
 }
 
+// AddMCPServer adds a new MCP server with the given name and URL.
+// Returns the newly created server or an error if the operation fails.
 func (s *Service) AddMCPServer(name, url string) (*models.MCPServer, error) {
 	if name == "" || url == "" {
 		return nil, fmt.Errorf("server name and URL cannot be empty")
@@ -60,6 +60,8 @@ func (s *Service) AddMCPServer(name, url string) (*models.MCPServer, error) {
 	return newServer, nil
 }
 
+// RemoveMCPServer removes an MCP server with the specified ID.
+// Returns an error if the server doesn't exist or if the operation fails.
 func (s *Service) RemoveMCPServer(id int64) error {
 	server, err := s.db.GetServerByID(id)
 	if err != nil {
@@ -80,6 +82,8 @@ func (s *Service) RemoveMCPServer(id int64) error {
 	return nil
 }
 
+// ListMCPServers returns a list of all MCP servers.
+// Returns an error if the operation fails.
 func (s *Service) ListMCPServers() ([]models.MCPServer, error) {
 	servers, err := s.db.ListServers()
 	if err != nil {
@@ -89,6 +93,8 @@ func (s *Service) ListMCPServers() ([]models.MCPServer, error) {
 	return servers, nil
 }
 
+// GetMCPServer retrieves an MCP server by its ID.
+// Returns the server or an error if it doesn't exist or if the operation fails.
 func (s *Service) GetMCPServer(id int64) (*models.MCPServer, error) {
 	server, err := s.db.GetServerByID(id)
 	if err != nil {
@@ -101,6 +107,8 @@ func (s *Service) GetMCPServer(id int64) (*models.MCPServer, error) {
 	return server, nil
 }
 
+// ProcessFetchedTools processes the tools fetched from an MCP server.
+// Returns the number of added and updated tools, or an error if the operation fails.
 func (s *Service) ProcessFetchedTools(serverID int64, fetchedTools []models.FetchedTool) (added, updated int, err error) {
 	hadError := false
 	for _, ft := range fetchedTools {
@@ -120,6 +128,7 @@ func (s *Service) ProcessFetchedTools(serverID int64, fetchedTools []models.Fetc
 	return 0, 0, nil
 }
 
+// UpdateMCPServerStatus updates the status of an MCP server with the given error (if any).
 func (s *Service) UpdateMCPServerStatus(id int64, checkErr error) {
 	var errStr *string
 	if checkErr != nil {

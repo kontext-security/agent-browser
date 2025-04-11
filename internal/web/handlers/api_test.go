@@ -64,8 +64,8 @@ func (m *mockBackendServiceForAPI) AddMCPServer(name, url string) (*models.MCPSe
 	m.servers[id] = s
 	m.serverURLIndex[url] = id
 	// Return a copy for safety
-	copy := s
-	return &copy, nil
+	serverCopy := s
+	return &serverCopy, nil
 }
 
 //nolint:unused
@@ -107,8 +107,8 @@ func (m *mockBackendServiceForAPI) GetMCPServer(id int64) (*models.MCPServer, er
 		return nil, m.getErr
 	}
 	if s, exists := m.servers[id]; exists {
-		copy := s
-		return &copy, nil
+		serverCopy := s
+		return &serverCopy, nil
 	}
 	// Simulate not found for Get (though handler doesn't explicitly use Get)
 	return nil, fmt.Errorf("MCP server with ID %d not found", id)

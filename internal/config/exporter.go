@@ -1,3 +1,6 @@
+// Package config provides functionality for generating and managing
+// configuration for agent-browser, including exporting server configuration
+// data for consumption by other services.
 package config
 
 import (

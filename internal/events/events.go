@@ -10,9 +10,12 @@ import (
 type EventType string
 
 const (
-	ServerAdded   EventType = "server.added"
+	// ServerAdded is the event type for when a new server is added
+	ServerAdded EventType = "server.added"
+	// ServerRemoved is the event type for when a server is removed
 	ServerRemoved EventType = "server.removed"
-	ToolsUpdated  EventType = "tools.updated" // Indicates tools for a specific server were updated
+	// ToolsUpdated indicates tools for a specific server were updated
+	ToolsUpdated EventType = "tools.updated"
 	// Add more event types as needed
 )
 
@@ -46,6 +49,7 @@ type ServerAddedEvent struct {
 	Server models.MCPServer
 }
 
+// NewServerAddedEvent creates a new event for when a server is added
 func NewServerAddedEvent(server models.MCPServer) *ServerAddedEvent {
 	return &ServerAddedEvent{
 		baseEvent: newBaseEvent(ServerAdded),
@@ -60,6 +64,7 @@ type ServerRemovedEvent struct {
 	ServerURL string // Include URL for potential listeners that don't have the ID cached
 }
 
+// NewServerRemovedEvent creates a new event for when a server is removed
 func NewServerRemovedEvent(serverID int64, serverURL string) *ServerRemovedEvent {
 	return &ServerRemovedEvent{
 		baseEvent: newBaseEvent(ServerRemoved),
@@ -77,6 +82,7 @@ type ToolsUpdatedEvent struct {
 	// TODO: Optionally include list of changed tool IDs/names?
 }
 
+// NewToolsUpdatedEvent creates a new event for when tools are updated for a server
 func NewToolsUpdatedEvent(serverID int64, fetchedCount int) *ToolsUpdatedEvent {
 	return &ToolsUpdatedEvent{
 		baseEvent:    newBaseEvent(ToolsUpdated),

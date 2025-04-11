@@ -73,8 +73,8 @@ func (m *mockDatabase) GetServerByID(id int64) (*models.MCPServer, error) {
 		return nil, m.getServerError
 	}
 	if s, exists := m.servers[id]; exists {
-		copy := s
-		return &copy, nil
+		serverCopy := s
+		return &serverCopy, nil
 	}
 	return nil, nil
 }
@@ -84,8 +84,8 @@ func (m *mockDatabase) GetServerByURL(url string) (*models.MCPServer, error) {
 	}
 	if id, exists := m.serverURLIndex[url]; exists {
 		if s, serverExists := m.servers[id]; serverExists {
-			copy := s
-			return &copy, nil
+			serverCopy := s
+			return &serverCopy, nil
 		}
 	}
 	return nil, nil

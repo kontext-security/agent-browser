@@ -45,7 +45,7 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	// For now, demonstrating basic registration.
 
 	// Health check endpoint
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
@@ -117,7 +117,7 @@ func (h *APIHandlers) AddMCPServer(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListMCPServers handles GET /api/mcp/servers
-func (h *APIHandlers) ListMCPServers(w http.ResponseWriter, r *http.Request) {
+func (h *APIHandlers) ListMCPServers(w http.ResponseWriter, _ *http.Request) {
 	servers, err := h.backendService.ListMCPServers()
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Error listing MCP servers via API")
@@ -268,21 +268,21 @@ func (h *APIHandlers) RemoveMCPServer(w http.ResponseWriter, r *http.Request) {
 
 // ListTools handles GET /api/mcp/tools
 func (h *APIHandlers) ListTools(w http.ResponseWriter, r *http.Request) {
-	// Get server ID from query parameter if provided
+	// Parse server ID from query parameter if provided
 	serverIDStr := r.URL.Query().Get("server_id")
 
 	if serverIDStr != "" {
-		// If server ID is provided, get tools for that server
-		serverID, parseErr := strconv.ParseInt(serverIDStr, 10, 64)
-		if parseErr != nil {
+		// List tools for a specific server
+		serverID, err := strconv.ParseInt(serverIDStr, 10, 64)
+		if err != nil {
 			http.Error(w, "Invalid server_id parameter", http.StatusBadRequest)
 			return
 		}
 
 		// Check if server exists
-		server, serveErr := h.backendService.GetMCPServer(serverID)
-		if serveErr != nil {
-			h.logger.Error().Err(serveErr).Int64("serverId", serverID).Msg("Error checking server for tools listing")
+		server, err := h.backendService.GetMCPServer(serverID)
+		if err != nil {
+			h.logger.Error().Err(err).Int64("serverId", serverID).Msg("Error checking server for tools list")
 			http.Error(w, "Failed to check server existence", http.StatusInternalServerError)
 			return
 		}
@@ -296,12 +296,12 @@ func (h *APIHandlers) ListTools(w http.ResponseWriter, r *http.Request) {
 		h.logger.Info().Int64("serverId", serverID).Msg("Listing tools for server is not yet implemented")
 		http.Error(w, "Listing tools by server is not implemented yet", http.StatusNotImplemented)
 		return
-	} else {
-		// Get all tools - not implemented yet
-		h.logger.Info().Msg("Listing all tools is not yet implemented")
-		http.Error(w, "Listing all tools is not implemented yet", http.StatusNotImplemented)
-		return
 	}
+
+	// Get all tools - not implemented yet
+	h.logger.Info().Msg("Listing all tools is not yet implemented")
+	http.Error(w, "Listing all tools is not implemented yet", http.StatusNotImplemented)
+	return
 }
 
 // RediscoverTools handles POST /api/mcp/rediscover-tools
@@ -359,7 +359,7 @@ func (h *APIHandlers) RediscoverTools(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleConfigExport handles the config export API endpoint
-func (h *APIHandlers) HandleConfigExport(w http.ResponseWriter, r *http.Request) {
+func (h *APIHandlers) HandleConfigExport(w http.ResponseWriter, _ *http.Request) {
 	jsonData, err := h.configExporter.GenerateConfigJSON()
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Failed to generate config JSON")

@@ -146,7 +146,7 @@ func (s *service) performPollCycle(ctx context.Context) {
 }
 
 // pollSingleServer handles fetching and processing tools for one server.
-func (s *service) pollSingleServer(ctx context.Context, server models.MCPServer) {
+func (s *service) pollSingleServer(_ context.Context, server models.MCPServer) {
 	s.logger.Debug().Int64("serverID", server.ID).Str("url", server.URL).Msg("Polling single server")
 
 	fetchedTools, fetchErr := s.mcpClient.FetchTools(server.URL)

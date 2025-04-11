@@ -1,3 +1,5 @@
+// Package events provides an event bus implementation for internal application events.
+// It supports publishing events and subscribing to specific event types.
 package events
 
 import (

@@ -1,3 +1,5 @@
+// Package main is the entry point for the agent-browser application.
+// It initializes and runs the application using the fx dependency injection framework.
 package main
 
 import (

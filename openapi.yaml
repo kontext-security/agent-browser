@@ -6,6 +6,11 @@ info:
 servers:
   - url: http://localhost:8080
     description: Local development server
+
+# Global security definitions
+security:
+  - ApiKeyAuth: []
+
 paths:
   /api/health:
     get:
@@ -158,6 +163,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Tool'
+                maxItems: 1000
         '501':
           description: Not implemented yet
   
@@ -183,6 +189,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Tool'
+                maxItems: 1000
         '404':
           description: Server not found
         '501':
@@ -235,6 +242,11 @@ paths:
           description: Server not found
 
 components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
   schemas:
     MCPServer:
       type: object

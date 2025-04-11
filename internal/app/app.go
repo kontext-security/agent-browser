@@ -102,12 +102,12 @@ var UpdaterModule = fx.Module("updater",
 	),
 	fx.Invoke(func(lc fx.Lifecycle, us updater.Service, logger log.Logger) {
 		lc.Append(fx.Hook{
-			OnStart: func(ctx context.Context) error {
+			OnStart: func(_ctx context.Context) error {
 				logger.Info().Msg("Registering Updater Service start hook")
-				us.Start(ctx)
+				us.Start(_ctx)
 				return nil
 			},
-			OnStop: func(ctx context.Context) error {
+			OnStop: func(_ctx context.Context) error {
 				logger.Info().Msg("Registering Updater Service stop hook")
 				us.Stop()
 				return nil

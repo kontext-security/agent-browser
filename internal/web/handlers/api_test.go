@@ -117,12 +117,12 @@ func (m *mockBackendServiceForAPI) GetMCPServer(id int64) (*models.MCPServer, er
 // --- Unused Service Methods (Panic if called) ---
 
 //nolint:unused
-func (m *mockBackendServiceForAPI) ProcessFetchedTools(serverID int64, fetchedTools []models.FetchedTool) (int, int, error) {
+func (m *mockBackendServiceForAPI) ProcessFetchedTools(_serverID int64, _fetchedTools []models.FetchedTool) (int, int, error) {
 	panic("ProcessFetchedTools not implemented/needed for API tests")
 }
 
 //nolint:unused
-func (m *mockBackendServiceForAPI) UpdateMCPServerStatus(id int64, checkErr error) {
+func (m *mockBackendServiceForAPI) UpdateMCPServerStatus(_id int64, _checkErr error) {
 	panic("UpdateMCPServerStatus not implemented/needed for API tests")
 }
 

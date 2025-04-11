@@ -34,27 +34,27 @@ func (m *mockBackend) ListMCPServers() ([]models.MCPServer, error) {
 }
 
 //nolint:unused
-func (m *mockBackend) AddMCPServer(name, url string) (*models.MCPServer, error) {
+func (m *mockBackend) AddMCPServer(_name, _url string) (*models.MCPServer, error) {
 	return nil, errors.New("not implemented in mock")
 }
 
 //nolint:unused
-func (m *mockBackend) RemoveMCPServer(id int64) error {
+func (m *mockBackend) RemoveMCPServer(_id int64) error {
 	return errors.New("not implemented in mock")
 }
 
 //nolint:unused
-func (m *mockBackend) GetMCPServer(id int64) (*models.MCPServer, error) {
+func (m *mockBackend) GetMCPServer(_id int64) (*models.MCPServer, error) {
 	return nil, errors.New("not implemented in mock")
 }
 
 //nolint:unused
-func (m *mockBackend) ProcessFetchedTools(serverID int64, fetchedTools []models.FetchedTool) (added, updated int, err error) {
+func (m *mockBackend) ProcessFetchedTools(_serverID int64, _fetchedTools []models.FetchedTool) (added, updated int, err error) {
 	return 0, 0, errors.New("not implemented in mock")
 }
 
 //nolint:unused
-func (m *mockBackend) UpdateMCPServerStatus(id int64, checkErr error) {
+func (m *mockBackend) UpdateMCPServerStatus(_id int64, _checkErr error) {
 	// No-op in mock
 }
 

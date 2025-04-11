@@ -108,24 +108,24 @@ func (m *mockBackendService) UpdateMCPServerStatus(id int64, checkErr error) {
 // Add unused methods to satisfy interface
 //
 //nolint:unused
-func (m *mockBackendService) AddMCPServer(name, url string) (*models.MCPServer, error) {
+func (m *mockBackendService) AddMCPServer(_name, _url string) (*models.MCPServer, error) {
 	panic("unused")
 }
 
 //nolint:unused
-func (m *mockBackendService) RemoveMCPServer(id int64) error { panic("unused") }
+func (m *mockBackendService) RemoveMCPServer(_id int64) error { panic("unused") }
 
 //nolint:unused
-func (m *mockBackendService) GetMCPServer(id int64) (*models.MCPServer, error) { panic("unused") }
+func (m *mockBackendService) GetMCPServer(_id int64) (*models.MCPServer, error) { panic("unused") }
 
 // Helper to get recorded status update
 //
 //nolint:unused
-func (m *mockBackendService) getLastStatusUpdate(id int64) (error, bool) {
+func (m *mockBackendService) getLastStatusUpdate(id int64) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	err, ok := m.statusUpdates[id]
-	return err, ok
+	return ok, err
 }
 
 // Helper to get recorded processed tools

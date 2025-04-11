@@ -301,7 +301,6 @@ func (h *APIHandlers) ListTools(w http.ResponseWriter, r *http.Request) {
 	// Get all tools - not implemented yet
 	h.logger.Info().Msg("Listing all tools is not yet implemented")
 	http.Error(w, "Listing all tools is not implemented yet", http.StatusNotImplemented)
-	return
 }
 
 // RediscoverTools handles POST /api/mcp/rediscover-tools

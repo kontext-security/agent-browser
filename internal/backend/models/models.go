@@ -1,3 +1,5 @@
+// Package models defines the data structures used by the agent-browser application.
+// It includes entity definitions for MCP servers, tools, and related data types.
 package models
 
 import "time"

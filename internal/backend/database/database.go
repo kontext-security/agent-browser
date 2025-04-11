@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS tools (
 CREATE INDEX IF NOT EXISTS idx_tools_server_id ON tools(source_server_id);
 `
 
+// DB is the database implementation of the DBInterface.
+// It handles SQL operations for the agent-browser data persistence.
 type DB struct {
 	*sql.DB
 	// logger log.Logger // Optional: Inject logger if DB methods need logging

@@ -32,14 +32,17 @@ func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	err := templates.IndexPage(templates.IndexPageProps{
 		Servers: []domain.ServerItem{
 			{
+				ID: "1",
 				Name: "Server Alpha",
 				IP:   "192.168.1.10",
 			},
 			{
+				ID: "2",
 				Name: "Server Beta",
 				IP:   "192.168.1.11",
 			},
 			{
+				ID: "3",
 				Name: "Server Charlie",
 				IP:   "192.168.1.12",
 			},
@@ -67,7 +70,11 @@ func (h *UIHandler) serveSuccessPage(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	ip := r.URL.Query().Get("ip")
 
-	text := fmt.Sprintf("Successfully added server '%s' with IP %s.", name, ip)
+	var text string
+
+	if name != "" && ip != "" {
+		text = fmt.Sprintf("Successfully added server '%s' with IP %s.", name, ip)
+	}
 
 	err := templates.SuccessPage(templates.SuccessPageProps{Text: text}).Render(r.Context(), w)
 

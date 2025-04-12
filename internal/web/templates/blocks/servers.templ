@@ -68,7 +68,7 @@ templ Servers(servers []domain.ServerItem) {
 	<section class={ serverSection() }>
 		<div class={ serverSectionHeader() }>
 			<h2 class={ serverTitle() }>MCP servers</h2>
-			@components.Link(components.LinkProps{ Name: "Add server", Href: "/add" })
+			@components.Link(components.LinkProps{Name: "Add server", Href: "/add"})
 		</div>
 		<ul class={ serverList() } data-testid="servers">
 			for _, item := range servers {
@@ -84,6 +84,9 @@ templ Server(server domain.ServerItem) {
 			<strong class={ serverListItemName() }>{ server.Name }</strong>
 			<div class={ serverListItemIP() }>{ server.IP }</div>
 		</div>
-		@components.Button(components.ButtonProps{Label: "Remove", Type: "button", Class: serverListItemRemove()})
+		<form method="POST" action="/api/remove">
+			<input type="hidden" name="id" value={ server.ID }/>
+			@components.Button(components.ButtonProps{Label: "Remove", Type: "submit", Class: serverListItemRemove()})
+		</form>
 	</li>
 }

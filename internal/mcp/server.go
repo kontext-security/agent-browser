@@ -117,7 +117,10 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 		server.WithToolCapabilities(true),
 	)
 
-	// Add demo tool
+	// Create connection manager first
+	connManager := NewConnectionManager(p.Config, p.Logger, mcpServer)
+
+	// Add demo tool through the connection manager
 	tool := mcp.NewTool("hello_world",
 		mcp.WithDescription("Say hello to someone"),
 		mcp.WithString("name",
@@ -125,10 +128,15 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 			mcp.Description("Name of the person to greet"),
 		),
 	)
-	mcpServer.AddTool(tool, helloHandler)
 
-	// Create connection manager
-	connManager := NewConnectionManager(p.Config, p.Logger, mcpServer)
+	// Add local tool through connection manager to ensure proper tracking
+	connManager.toolHandlers["hello_world"] = &RemoteToolInfo{
+		Tool:      tool,
+		ServerURL: "local",
+		IsEnabled: true,
+		HandlerFn: helloHandler,
+	}
+	mcpServer.AddTool(tool, helloHandler)
 
 	// Create SSE server
 	sseServer := server.NewSSEServer(mcpServer)
@@ -224,8 +232,31 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 		toolName := remoteTool.Name
 		serverURL := remote.URL
 
-		mcpServer.AddTool(newTool, connManager.createToolHandler(toolName, serverURL))
+		// Add tool through connection manager to ensure proper tracking
+		handler := connManager.createToolHandler(toolName, serverURL)
+		connManager.toolHandlers[toolName] = &RemoteToolInfo{
+			Tool:      newTool,
+			ServerURL: serverURL,
+			IsEnabled: true,
+			HandlerFn: handler,
+		}
+		mcpServer.AddTool(newTool, handler)
 	}
+
+	// Update active tools to trigger initial notification
+	var allTools []server.ServerTool
+	for _, info := range connManager.toolHandlers {
+		if info.IsEnabled {
+			allTools = append(allTools, server.ServerTool{
+				Tool:    info.Tool,
+				Handler: info.HandlerFn,
+			})
+		}
+	}
+	mcpServer.SetTools(allTools...)
+
+	// Start connection manager to handle tool updates
+	go connManager.Start()
 
 	return MCPResult{
 		Server:      mcpServer,
@@ -409,13 +440,14 @@ func aggregateRemoteTools(ctx context.Context, logger log.Logger, config MCPServ
 			}
 
 			mu.Lock()
-			tools = append(tools, conn.getTools()...)
+			serverTools := conn.getTools()
+			tools = append(tools, serverTools...)
 			mu.Unlock()
 
 			logger.Info().
 				Str("url", remote.URL).
-				Int("tool_count", len(conn.getTools())).
-				Interface("tools", conn.getTools()).
+				Int("tool_count", len(serverTools)).
+				Interface("tools", serverTools).
 				Msg("Retrieved tools from remote server")
 		}(remote)
 	}
@@ -491,15 +523,47 @@ func (cm *ConnectionManager) Stop() {
 
 // healthCheckLoop periodically checks the health of all connections
 func (cm *ConnectionManager) healthCheckLoop() {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
+	healthTicker := time.NewTicker(cm.config.HealthCheckInterval)
+	heartbeatTicker := time.NewTicker(cm.config.HeartbeatInterval)
+	defer func() {
+		healthTicker.Stop()
+		heartbeatTicker.Stop()
+	}()
 
 	for {
 		select {
 		case <-cm.ctx.Done():
 			return
-		case <-ticker.C:
+		case <-healthTicker.C:
 			cm.checkConnections()
+		case <-heartbeatTicker.C:
+			cm.sendHeartbeat()
+		}
+	}
+}
+
+// sendHeartbeat sends a lightweight ping to keep connections alive
+func (cm *ConnectionManager) sendHeartbeat() {
+	connectionsMutex.RLock()
+	defer connectionsMutex.RUnlock()
+
+	for url, conn := range remoteConnections {
+		if conn.client != nil {
+			// Send a lightweight ping using ListTools
+			ctx, cancel := context.WithTimeout(conn.ctx, cm.config.ConnectionTimeout)
+			_, err := conn.client.ListTools(ctx, mcp.ListToolsRequest{})
+			cancel()
+
+			if err != nil {
+				cm.logger.Debug().
+					Err(err).
+					Str("url", url).
+					Msg("Heartbeat failed")
+			} else {
+				cm.logger.Debug().
+					Str("url", url).
+					Msg("Heartbeat successful")
+			}
 		}
 	}
 }
@@ -529,7 +593,7 @@ func (cm *ConnectionManager) checkConnections() {
 // isConnectionHealthy checks if a connection is working properly
 func (cm *ConnectionManager) isConnectionHealthy(conn *MCPConnection) bool {
 	// Use the existing connection context which has the session ID
-	ctx, cancel := context.WithTimeout(conn.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(conn.ctx, cm.config.ConnectionTimeout)
 	defer cancel()
 
 	// Use the same ListTools request as during initial connection
@@ -542,6 +606,10 @@ func (cm *ConnectionManager) isConnectionHealthy(conn *MCPConnection) bool {
 			Msg("Health check failed")
 		return false
 	}
+
+	cm.logger.Debug().
+		Str("url", conn.url).
+		Msg("Health check successful")
 	return true
 }
 
@@ -549,21 +617,35 @@ func (cm *ConnectionManager) isConnectionHealthy(conn *MCPConnection) bool {
 func (cm *ConnectionManager) connectWithRetry(remote RemoteMCPServer) {
 	backoff := time.Second
 	maxBackoff := time.Minute * 5
+	attempts := 0
 
 	for {
 		select {
 		case <-cm.ctx.Done():
 			return
 		default:
-			cm.setConnectionState(remote.URL, StateConnecting)
+			if attempts >= cm.config.MaxReconnectAttempts {
+				cm.logger.Warn().
+					Str("url", remote.URL).
+					Int("attempts", attempts).
+					Msg("Max reconnection attempts reached, taking longer pause")
+				// Take a longer break after max attempts
+				time.Sleep(maxBackoff)
+				attempts = 0
+				continue
+			}
 
+			cm.setConnectionState(remote.URL, StateConnecting)
 			conn, err := connectToRemoteServer(cm.ctx, cm.logger, remote)
 			if err != nil {
+				attempts++
 				cm.setConnectionState(remote.URL, StateFailed)
 				cm.logger.Error().
 					Err(err).
 					Str("url", remote.URL).
 					Dur("next_retry", backoff).
+					Int("attempt", attempts).
+					Int("max_attempts", cm.config.MaxReconnectAttempts).
 					Msg("Connection failed")
 
 				// Disable tools for this server
@@ -573,35 +655,23 @@ func (cm *ConnectionManager) connectWithRetry(remote RemoteMCPServer) {
 				case <-cm.ctx.Done():
 					return
 				case <-time.After(backoff):
-					backoff *= 2
-					if backoff > maxBackoff {
-						backoff = maxBackoff
-					}
+					backoff = min(backoff*2, maxBackoff)
 					continue
 				}
 			}
 
+			// Reset on successful connection
+			attempts = 0
+			backoff = time.Second
 			cm.setConnectionState(remote.URL, StateConnected)
 
-			// Get tool list
-			toolsRequest := mcp.ListToolsRequest{}
-			toolsResult, err := conn.client.ListTools(conn.ctx, toolsRequest)
-			if err != nil {
-				cm.logger.Error().
-					Err(err).
-					Str("url", remote.URL).
-					Msg("Failed to get tools list")
-			} else {
-				cm.updateServerTools(remote.URL, toolsResult.Tools)
-			}
+			// Update tools for this server
+			cm.updateServerTools(remote.URL, conn.getTools())
 
 			// Monitor connection
 			<-conn.ctx.Done()
 			cm.setConnectionState(remote.URL, StateDisconnected)
 			cm.updateServerTools(remote.URL, nil)
-
-			// Reset backoff on successful connection
-			backoff = time.Second
 		}
 	}
 }
@@ -625,48 +695,87 @@ func (cm *ConnectionManager) updateServerTools(serverURL string, tools []mcp.Too
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
-	// First, disable all existing tools for this server
+	// First, remove all existing tools for this server from our tracking
 	if existingTools, ok := cm.toolsByServer[serverURL]; ok {
 		for _, tool := range existingTools {
 			if info, exists := cm.toolHandlers[tool.Name]; exists && info.ServerURL == serverURL {
 				info.IsEnabled = false
+				cm.logger.Debug().
+					Str("tool", tool.Name).
+					Str("server", serverURL).
+					Msg("Disabled tool from server")
 			}
 		}
 	}
 
 	// Update tools list for this server
-	cm.toolsByServer[serverURL] = tools
+	if tools == nil {
+		delete(cm.toolsByServer, serverURL)
+	} else {
+		cm.toolsByServer[serverURL] = tools
+	}
 
-	// Enable or add new tools
-	for _, tool := range tools {
-		info, exists := cm.toolHandlers[tool.Name]
-		if !exists {
-			// Create new tool handler
-			handler := cm.createToolHandler(tool.Name, serverURL)
-			info = &RemoteToolInfo{
-				Tool:      tool,
-				ServerURL: serverURL,
-				IsEnabled: true,
-				HandlerFn: handler,
-			}
-			cm.toolHandlers[tool.Name] = info
+	// Prepare the complete set of tools from all servers
+	allTools := make([]server.ServerTool, 0)
 
-			// Add tool to MCP server
-			cm.mcpServer.AddTool(tool, handler)
-
-			cm.logger.Info().
-				Str("tool", tool.Name).
-				Str("server", serverURL).
-				Msg("Added new tool")
-		} else if info.ServerURL == serverURL {
-			// Re-enable existing tool
-			info.IsEnabled = true
+	// First add our local tools (they should always be available)
+	for name, info := range cm.toolHandlers {
+		if info.ServerURL == "local" {
+			allTools = append(allTools, server.ServerTool{
+				Tool:    info.Tool,
+				Handler: info.HandlerFn,
+			})
 			cm.logger.Debug().
-				Str("tool", tool.Name).
-				Str("server", serverURL).
-				Msg("Re-enabled tool")
+				Str("tool", name).
+				Msg("Added local tool to active set")
 		}
 	}
+
+	// Add tools from all connected servers
+	for serverURL, serverTools := range cm.toolsByServer {
+		for _, tool := range serverTools {
+			info, exists := cm.toolHandlers[tool.Name]
+			if !exists {
+				// Create new tool handler
+				handler := cm.createToolHandler(tool.Name, serverURL)
+				info = &RemoteToolInfo{
+					Tool:      tool,
+					ServerURL: serverURL,
+					IsEnabled: true,
+					HandlerFn: handler,
+				}
+				cm.toolHandlers[tool.Name] = info
+
+				allTools = append(allTools, server.ServerTool{
+					Tool:    tool,
+					Handler: handler,
+				})
+
+				cm.logger.Info().
+					Str("tool", tool.Name).
+					Str("server", serverURL).
+					Msg("Added new remote tool")
+			} else if info.ServerURL == serverURL {
+				// Re-enable existing tool
+				info.IsEnabled = true
+				allTools = append(allTools, server.ServerTool{
+					Tool:    tool,
+					Handler: info.HandlerFn,
+				})
+				cm.logger.Debug().
+					Str("tool", tool.Name).
+					Str("server", serverURL).
+					Msg("Re-enabled remote tool")
+			}
+		}
+	}
+
+	// Update the MCP server's tool list atomically
+	// This will trigger a single list_changed notification to all clients
+	cm.logger.Info().
+		Int("tool_count", len(allTools)).
+		Msg("Updating MCP server tools")
+	cm.mcpServer.SetTools(allTools...)
 
 	// Log active tools summary
 	var activeTools []string
@@ -694,7 +803,7 @@ func (cm *ConnectionManager) createToolHandler(toolName string, serverURL string
 		if !info.IsEnabled {
 			state := cm.getConnectionState(info.ServerURL)
 			cm.mu.RUnlock()
-			return nil, fmt.Errorf("%w: tool %s (server %s is %s)",
+			return nil, fmt.Errorf("%w: tool %s is unavailable (server %s is %s)",
 				ErrToolUnavailable, toolName, info.ServerURL, state)
 		}
 		cm.mu.RUnlock()
@@ -745,4 +854,12 @@ func helloHandler(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallTo
 	}
 
 	return mcp.NewToolResultText(fmt.Sprintf("Hello, %s!", name)), nil
+}
+
+// helper function for min duration
+func min(a, b time.Duration) time.Duration {
+	if a < b {
+		return a
+	}
+	return b
 }

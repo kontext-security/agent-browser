@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/co-browser/agent-browser/internal/log"
@@ -19,8 +20,9 @@ func NewUIHandler(logger log.Logger) http.Handler {
 	h := &UIHandler{log: logger}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/ui", h.serveIndex)
-	mux.HandleFunc("/ui/add", h.serveAddPage)
+	mux.HandleFunc("/", h.serveIndex)
+	mux.HandleFunc("/add", h.serveAddPage)
+	mux.HandleFunc("/success", h.serveSuccessPage)
 
 	return mux
 }
@@ -43,10 +45,34 @@ func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 			},
 		},
 	}).Render(r.Context(), w)
+
 	if err != nil {
 		// Use the injected logger
 		h.log.Error().Err(err).Msg("failed to render index page template")
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
 		// Removed old comment: // Consider logging the error as well: log.Printf(\"Error rendering template: %v\", err)
+	}
+}
+
+func (h *UIHandler) serveAddPage(w http.ResponseWriter, r *http.Request) {
+	err := templates.AddPage(templates.AddPageProps{}).Render(r.Context(), w)
+
+	if err != nil {
+		h.log.Error().Err(err).Msg("failed to render add page template")
+		http.Error(w, "failed to render page", http.StatusInternalServerError)
+	}
+}
+
+func (h *UIHandler) serveSuccessPage(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	ip := r.URL.Query().Get("ip")
+
+	text := fmt.Sprintf("Successfully added server '%s' with IP %s.", name, ip)
+
+	err := templates.SuccessPage(templates.SuccessPageProps{Text: text}).Render(r.Context(), w)
+
+	if err != nil {
+		h.log.Error().Err(err).Msg("failed to render success page template")
+		http.Error(w, "failed to render page", http.StatusInternalServerError)
 	}
 }

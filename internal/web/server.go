@@ -12,24 +12,27 @@ import (
 )
 
 // NewMux creates the main HTTP ServeMux.
-func NewMux(uiHandler http.Handler /* add apiHandler http.Handler later */) *http.ServeMux {
+func NewMux(params struct {
+	fx.In
+
+	UIHandler  http.Handler `name:"uiHandler"`
+	APIHandler http.Handler `name:"apiHandler"`
+}) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Define routes here
-	mux.Handle("/ui", uiHandler)
-	// Add metrics endpoint
 	mux.Handle("/metrics", promhttp.Handler())
-	// TODO: Add routes for API handlers
-	// mux.Handle("/api/", apiHandler)
+	mux.Handle("/", params.UIHandler)
+	mux.Handle("/api/", params.APIHandler)
+
 	return mux
 }
-
 
 // NewServer creates the main HTTP server instance.
 func NewServer(mux *http.ServeMux) *http.Server {
 	// TODO: Make address configurable
 	return &http.Server{
 		Addr:    ":8080",
-		Handler: middleware.StripTrailingSlash(mux),
+		Handler: mux,
 	}
 }
 

@@ -56,11 +56,19 @@ css serverSectionHeader() {
 	align-items: center;
 }
 
+css serverListItemRemove() {
+	background-color: #ff4d4d;
+	color: #fff;
+	padding: 5px 10px;
+	border: none;
+	border-radius: 4px;
+}
+
 templ Servers(servers []domain.ServerItem) {
 	<section class={ serverSection() }>
 		<div class={ serverSectionHeader() }>
 			<h2 class={ serverTitle() }>MCP servers</h2>
-			@components.Link("Add server", "/ui/add")
+			@components.Link(components.LinkProps{ Name: "Add server", Href: "/add" })
 		</div>
 		<ul class={ serverList() } data-testid="servers">
 			for _, item := range servers {
@@ -76,6 +84,6 @@ templ Server(server domain.ServerItem) {
 			<strong class={ serverListItemName() }>{ server.Name }</strong>
 			<div class={ serverListItemIP() }>{ server.IP }</div>
 		</div>
-		@components.Button(components.ButtonProps{Label: "Remove", Type: "button"})
+		@components.Button(components.ButtonProps{Label: "Remove", Type: "button", Class: serverListItemRemove()})
 	</li>
 }

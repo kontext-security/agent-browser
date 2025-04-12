@@ -1,5 +1,11 @@
 package components
 
+type LinkProps struct {
+	Name string
+	Href templ.SafeURL
+	Class templ.CSSClass
+}
+
 css link() {
 	text-decoration: none;
 	text-transform: none;
@@ -11,6 +17,6 @@ css link() {
 	display: block;
 }
 
-templ Link(name string, href templ.SafeURL) {
-	<a class={ link() } href={ href }>{ name }</a>
+templ Link(props LinkProps) {
+	<a class={ link(), props.Class } href={ props.Href }>{ props.Name }</a>
 }

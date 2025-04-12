@@ -43,7 +43,7 @@ css addServerFormButton() {
 templ AddServerForm() {
 	<section class={ addServerForm() } data-testid="add-server-form">
 		<h2>Add New Server</h2>
-		<form method="POST" action="/ui/add">
+		<form method="POST" action="/api/create">
 			<div class={ addServerFormField() }>
 				<label class={ addServerFormFieldLabel() } for="name">
 					Server Name:
@@ -53,6 +53,7 @@ templ AddServerForm() {
 					id="name"
 					type="text"
 					name="name"
+					pattern="^[a-zA-Z0-9]([a-zA-Z0-9-_]{0,62}[a-zA-Z0-9])?$"
 					placeholder="Enter server name"
 					required
 				/>

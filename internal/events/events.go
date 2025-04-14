@@ -18,6 +18,8 @@ const (
 	ServerRemoved EventType = "server.removed"
 	// ToolsUpdated indicates tools for a specific server were updated
 	ToolsUpdated EventType = "tools.updated"
+	// ServerStatusChanged indicates the connection status of a server has changed
+	ServerStatusChanged EventType = "server.status.changed"
 	// Add more event types as needed
 )
 
@@ -90,5 +92,24 @@ func NewToolsUpdatedEvent(serverID int64, fetchedCount int) *ToolsUpdatedEvent {
 		baseEvent:    newBaseEvent(ToolsUpdated),
 		ServerID:     serverID,
 		FetchedCount: fetchedCount,
+	}
+}
+
+// ServerStatusChangedEvent is published when an MCP server's connection status changes.
+// This is typically triggered by the ConnectionManager detecting a change and updating the backend.
+type ServerStatusChangedEvent struct {
+	baseEvent
+	ServerID  int64
+	NewState  models.ConnectionState // The new state (connected, disconnected, failed)
+	LastError *string                // Optional error message if state is 'failed'
+}
+
+// NewServerStatusChangedEvent creates a new event for server status changes.
+func NewServerStatusChangedEvent(serverID int64, newState models.ConnectionState, lastError *string) *ServerStatusChangedEvent {
+	return &ServerStatusChangedEvent{
+		baseEvent: newBaseEvent(ServerStatusChanged),
+		ServerID:  serverID,
+		NewState:  newState,
+		LastError: lastError,
 	}
 }

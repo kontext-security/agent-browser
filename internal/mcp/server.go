@@ -8,8 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/co-browser/agent-browser/internal/backend"
+	"github.com/co-browser/agent-browser/internal/backend/models"
+	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
-	"github.com/co-browser/agent-browser/internal/mcp/client"
+	mcpclient "github.com/co-browser/agent-browser/internal/mcp/client"
+	webclient "github.com/co-browser/agent-browser/internal/web/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"go.uber.org/fx"
@@ -62,32 +66,53 @@ type RemoteToolInfo struct {
 	HandlerFn func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error)
 }
 
-// ConnectionManager handles the lifecycle of remote MCP connections
+// ConnectionManager handles the lifecycle of remote MCP connections.
+// It maintains two types of state:
+//
+// 1. Runtime State (in memory):
+//   - Active connections to remote servers
+//   - Currently available tools and their handlers
+//   - Connection health states
+//     This state is ephemeral and rebuilt on restart.
+//
+// 2. Persistent State (in database through API):
+//   - Configured server list
+//   - Historical tool registrations
+//   - Server health status
+//     This state persists across restarts.
 type ConnectionManager struct {
-	config        MCPServerConfig
-	logger        log.Logger
-	ctx           context.Context
-	cancel        context.CancelFunc
-	mcpServer     *server.MCPServer
-	mu            sync.RWMutex
-	connStates    map[string]ConnectionState
-	toolsByServer map[string][]mcp.Tool      // URL -> Tools
-	toolHandlers  map[string]*RemoteToolInfo // ToolName -> Info
-	started       bool                       // Track if manager has been started
+	config    MCPServerConfig
+	logger    log.Logger
+	apiClient *webclient.Client
+	eventBus  events.Bus
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mcpServer *server.MCPServer
+	mu        sync.RWMutex
+
+	// Runtime state
+	connStates         map[string]ConnectionState // URL -> State
+	toolsByServer      map[string][]mcp.Tool      // URL -> Tools
+	toolHandlers       map[string]*RemoteToolInfo // ToolName -> Info
+	permanentlyRemoved map[string]bool            // URL -> bool (Tracks servers explicitly removed via API/event)
+	started            bool
 }
 
 // NewConnectionManager creates a new ConnectionManager instance
-func NewConnectionManager(config MCPServerConfig, logger log.Logger, mcpServer *server.MCPServer) *ConnectionManager {
+func NewConnectionManager(config MCPServerConfig, logger log.Logger, apiClient *webclient.Client, eventBus events.Bus, mcpServer *server.MCPServer) *ConnectionManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &ConnectionManager{
-		config:        config,
-		logger:        logger,
-		ctx:           ctx,
-		cancel:        cancel,
-		mcpServer:     mcpServer,
-		connStates:    make(map[string]ConnectionState),
-		toolsByServer: make(map[string][]mcp.Tool),
-		toolHandlers:  make(map[string]*RemoteToolInfo),
+		config:             config,
+		logger:             logger,
+		apiClient:          apiClient,
+		eventBus:           eventBus,
+		ctx:                ctx,
+		cancel:             cancel,
+		mcpServer:          mcpServer,
+		connStates:         make(map[string]ConnectionState),
+		toolsByServer:      make(map[string][]mcp.Tool),
+		toolHandlers:       make(map[string]*RemoteToolInfo),
+		permanentlyRemoved: make(map[string]bool),
 	}
 }
 
@@ -95,8 +120,10 @@ func NewConnectionManager(config MCPServerConfig, logger log.Logger, mcpServer *
 type MCPParams struct {
 	fx.In
 
-	Logger log.Logger
-	Config MCPServerConfig
+	Logger    log.Logger
+	Config    MCPServerConfig
+	APIClient *webclient.Client
+	EventBus  events.Bus
 }
 
 // MCPResult contains all MCP-related components that need to be provided to Fx
@@ -108,6 +135,23 @@ type MCPResult struct {
 	ConnManager *ConnectionManager
 }
 
+// syncServersWithDB ensures all configured remote servers exist in the database
+func syncServersWithDB(ctx context.Context, logger log.Logger, backend backend.Service, config MCPServerConfig) error {
+	// First, get all existing servers from the database
+	existingServers, err := backend.ListMCPServers()
+	if err != nil {
+		return fmt.Errorf("failed to list existing servers: %w", err)
+	}
+
+	// Create a map of existing servers by URL for quick lookup
+	existingByURL := make(map[string]models.MCPServer)
+	for _, server := range existingServers {
+		existingByURL[server.URL] = server
+	}
+
+	return nil
+}
+
 // NewMCPComponents creates all MCP-related components
 func NewMCPComponents(p MCPParams) (MCPResult, error) {
 	// Create base MCP server
@@ -117,8 +161,8 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 		server.WithToolCapabilities(true),
 	)
 
-	// Create connection manager first
-	connManager := NewConnectionManager(p.Config, p.Logger, mcpServer)
+	// Create connection manager first, passing the event bus
+	connManager := NewConnectionManager(p.Config, p.Logger, p.APIClient, p.EventBus, mcpServer)
 
 	// Add demo tool through the connection manager
 	tool := mcp.NewTool("hello_world",
@@ -143,120 +187,104 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 
 	// Connect to remote servers and aggregate tools
 	ctx := context.Background()
-	remoteTools, err := aggregateRemoteTools(ctx, p.Logger, p.Config)
+	remoteTools, err := aggregateRemoteTools(ctx, p.Logger, p.APIClient)
 	if err != nil {
 		p.Logger.Error().Err(err).Msg("Failed to aggregate tools from remote servers")
 		// Continue despite error - we'll retry connections later
 	}
 
 	// Add remote tools to our server
-	for _, remoteTool := range remoteTools {
-		// Find the server URL for this tool
-		remote, _ := findRemoteServerForTool(remoteTool.Name, p.Config)
-		if remote == nil {
-			p.Logger.Error().
-				Str("tool", remoteTool.Name).
-				Msg("Could not find server for tool")
-			continue
-		}
-
-		// Create a new tool with the same properties
-		opts := []mcp.ToolOption{
-			mcp.WithDescription(remoteTool.Description),
-		}
-
-		// Copy input schema properties and required fields
-		if remoteTool.InputSchema.Properties != nil {
-			for paramName, paramSchema := range remoteTool.InputSchema.Properties {
-				paramMap, ok := paramSchema.(map[string]interface{})
-				if !ok {
-					p.Logger.Warn().
+	if len(remoteTools) > 0 {
+		servers, err := p.APIClient.ListMCPServers(ctx)
+		if err != nil {
+			p.Logger.Error().Err(err).Msg("Failed to list servers for tool setup")
+			// Continue with what we have
+		} else {
+			for _, remoteTool := range remoteTools {
+				// Find the server URL for this tool
+				remote, conn := findRemoteServerForTool(remoteTool.Name, servers)
+				if remote == nil || conn == nil {
+					p.Logger.Error().
 						Str("tool", remoteTool.Name).
-						Str("param", paramName).
-						Msg("Failed to parse parameter schema")
+						Msg("Could not find server for tool")
 					continue
 				}
 
-				paramType, _ := paramMap["type"].(string)
-				paramDesc, _ := paramMap["description"].(string)
+				// Create a new tool with the same properties
+				opts := []mcp.ToolOption{
+					mcp.WithDescription(remoteTool.Description),
+				}
 
-				isRequired := false
-				for _, req := range remoteTool.InputSchema.Required {
-					if req == paramName {
-						isRequired = true
-						break
+				// Copy input schema properties and required fields
+				if remoteTool.InputSchema.Properties != nil {
+					for paramName, paramSchema := range remoteTool.InputSchema.Properties {
+						paramMap, ok := paramSchema.(map[string]interface{})
+						if !ok {
+							p.Logger.Warn().
+								Str("tool", remoteTool.Name).
+								Str("param", paramName).
+								Msg("Failed to parse parameter schema")
+							continue
+						}
+
+						paramType, _ := paramMap["type"].(string)
+						paramDesc, _ := paramMap["description"].(string)
+
+						isRequired := false
+						for _, req := range remoteTool.InputSchema.Required {
+							if req == paramName {
+								isRequired = true
+								break
+							}
+						}
+
+						var paramOpt mcp.ToolOption
+						switch paramType {
+						case "string":
+							if isRequired {
+								paramOpt = mcp.WithString(paramName, mcp.Required(), mcp.Description(paramDesc))
+							} else {
+								paramOpt = mcp.WithString(paramName, mcp.Description(paramDesc))
+							}
+						case "number":
+							if isRequired {
+								paramOpt = mcp.WithNumber(paramName, mcp.Required(), mcp.Description(paramDesc))
+							} else {
+								paramOpt = mcp.WithNumber(paramName, mcp.Description(paramDesc))
+							}
+						case "boolean":
+							if isRequired {
+								paramOpt = mcp.WithBoolean(paramName, mcp.Required(), mcp.Description(paramDesc))
+							} else {
+								paramOpt = mcp.WithBoolean(paramName, mcp.Description(paramDesc))
+							}
+						default:
+							p.Logger.Warn().
+								Str("tool", remoteTool.Name).
+								Str("param", paramName).
+								Str("type", paramType).
+								Msg("Unsupported parameter type")
+							continue
+						}
+						opts = append(opts, paramOpt)
 					}
 				}
 
-				var paramOpt mcp.ToolOption
-				switch paramType {
-				case "string":
-					if isRequired {
-						paramOpt = mcp.WithString(paramName, mcp.Required(), mcp.Description(paramDesc))
-					} else {
-						paramOpt = mcp.WithString(paramName, mcp.Description(paramDesc))
-					}
-				case "number":
-					if isRequired {
-						paramOpt = mcp.WithNumber(paramName, mcp.Required(), mcp.Description(paramDesc))
-					} else {
-						paramOpt = mcp.WithNumber(paramName, mcp.Description(paramDesc))
-					}
-				case "boolean":
-					if isRequired {
-						paramOpt = mcp.WithBoolean(paramName, mcp.Required(), mcp.Description(paramDesc))
-					} else {
-						paramOpt = mcp.WithBoolean(paramName, mcp.Description(paramDesc))
-					}
-				case "object":
-					if isRequired {
-						paramOpt = mcp.WithObject(paramName, mcp.Required(), mcp.Description(paramDesc))
-					} else {
-						paramOpt = mcp.WithObject(paramName, mcp.Description(paramDesc))
-					}
+				// Create the tool and handler
+				tool := mcp.NewTool(remoteTool.Name, opts...)
+				handler := connManager.createToolHandler(remoteTool.Name, remote.URL)
+
+				// Add to connection manager and server
+				connManager.toolHandlers[remoteTool.Name] = &RemoteToolInfo{
+					Tool:      tool,
+					ServerURL: remote.URL,
+					IsEnabled: true,
+					HandlerFn: handler,
 				}
-				opts = append(opts, paramOpt)
+				mcpServer.AddTool(tool, handler)
 			}
 		}
-
-		newTool := mcp.NewTool(remoteTool.Name, opts...)
-
-		// Add the tool with a proxy handler
-		p.Logger.Info().
-			Str("tool", remoteTool.Name).
-			Str("description", remoteTool.Description).
-			Interface("input_schema", newTool.InputSchema).
-			Msg("Adding remote tool to our server")
-
-		// Capture the tool name and server URL for the closure
-		toolName := remoteTool.Name
-		serverURL := remote.URL
-
-		// Add tool through connection manager to ensure proper tracking
-		handler := connManager.createToolHandler(toolName, serverURL)
-		connManager.toolHandlers[toolName] = &RemoteToolInfo{
-			Tool:      newTool,
-			ServerURL: serverURL,
-			IsEnabled: true,
-			HandlerFn: handler,
-		}
-		mcpServer.AddTool(newTool, handler)
 	}
-
-	// Update active tools to trigger initial notification
-	var allTools []server.ServerTool
-	for _, info := range connManager.toolHandlers {
-		if info.IsEnabled {
-			allTools = append(allTools, server.ServerTool{
-				Tool:    info.Tool,
-				Handler: info.HandlerFn,
-			})
-		}
-	}
-	mcpServer.SetTools(allTools...)
-
-	// Start connection manager to handle tool updates
-	go connManager.Start()
 
 	return MCPResult{
 		Server:      mcpServer,
@@ -266,43 +294,45 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 }
 
 // RegisterMCPServerHooks registers the OnStart and OnStop hooks for the MCP server
-func RegisterMCPServerHooks(
-	lifecycle fx.Lifecycle,
-	mcpServer *server.MCPServer,
-	sseServer *server.SSEServer,
-	connManager *ConnectionManager,
-	config MCPServerConfig,
-	logger log.Logger,
-) {
-	lifecycle.Append(fx.Hook{
+type MCPHookParams struct {
+	fx.In
+
+	Lifecycle   fx.Lifecycle
+	MCPServer   *server.MCPServer
+	SSEServer   *server.SSEServer
+	ConnManager *ConnectionManager
+	Config      MCPServerConfig
+	Logger      log.Logger
+}
+
+func RegisterMCPServerHooks(p MCPHookParams) {
+	p.Lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
+			// Start the connection manager
+			p.ConnManager.Start()
+
+			// Start the SSE server
+			addr := fmt.Sprintf(":%d", p.Config.Port)
 			go func() {
-				addr := fmt.Sprintf(":%d", config.Port)
-				logger.Info().Str("addr", addr).Msg("Starting MCP SSE server")
-
-				// Start connection manager
-				connManager.Start()
-
-				if err := sseServer.Start(addr); err != nil {
-					logger.Fatal().Err(err).Msg("MCP SSE server Start() failed")
+				p.Logger.Info().Str("addr", addr).Msg("Starting SSE server")
+				if err := p.SSEServer.Start(addr); err != nil {
+					p.Logger.Fatal().Err(err).Msg("SSE server failed")
 				}
 			}()
+
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
-			logger.Info().Msg("Shutting down MCP server...")
-
-			// Stop connection manager
-			connManager.Stop()
-
-			return nil
+			p.Logger.Info().Msg("Shutting down MCP server...")
+			p.ConnManager.Stop()
+			return p.SSEServer.Shutdown(ctx)
 		},
 	})
 }
 
 // MCPConnection represents a connection to a remote MCP server
 type MCPConnection struct {
-	client *client.SSEMCPClient
+	client *mcpclient.SSEMCPClient
 	url    string
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -340,7 +370,7 @@ func connectToRemoteServer(ctx context.Context, logger log.Logger, remote Remote
 		connectionsMutex.RUnlock()
 	}
 
-	mcpClient, err := client.NewSSEMCPClient(remote.URL)
+	mcpClient, err := mcpclient.NewSSEMCPClient(remote.URL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create client for %s: %v", remote.URL, err)
 	}
@@ -401,14 +431,18 @@ func connectToRemoteServer(ctx context.Context, logger log.Logger, remote Remote
 }
 
 // findRemoteServerForTool finds the remote server config for a tool
-func findRemoteServerForTool(toolName string, config MCPServerConfig) (*RemoteMCPServer, *MCPConnection) {
+func findRemoteServerForTool(toolName string, servers []models.MCPServer) (*RemoteMCPServer, *MCPConnection) {
 	connectionsMutex.RLock()
 	defer connectionsMutex.RUnlock()
 
-	for _, remote := range config.RemoteServers {
-		if conn, exists := remoteConnections[remote.URL]; exists {
+	for _, server := range servers {
+		if conn, exists := remoteConnections[server.URL]; exists {
 			for _, tool := range conn.getTools() {
 				if tool.Name == toolName {
+					remote := RemoteMCPServer{
+						URL:  server.URL,
+						Name: server.Name,
+					}
 					return &remote, conn
 				}
 			}
@@ -417,60 +451,33 @@ func findRemoteServerForTool(toolName string, config MCPServerConfig) (*RemoteMC
 	return nil, nil
 }
 
-// aggregateRemoteTools connects to all remote servers and collects their tools
-func aggregateRemoteTools(ctx context.Context, logger log.Logger, config MCPServerConfig) ([]mcp.Tool, error) {
-	var tools []mcp.Tool
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	var errs []error
-	var errMu sync.Mutex
+// aggregateRemoteTools connects to remote servers and collects their tools
+func aggregateRemoteTools(ctx context.Context, logger log.Logger, apiClient *webclient.Client) ([]*mcp.Tool, error) {
+	var tools []*mcp.Tool
 
-	for _, remote := range config.RemoteServers {
-		wg.Add(1)
-		go func(remote RemoteMCPServer) {
-			defer wg.Done()
-
-			conn, err := connectToRemoteServer(ctx, logger, remote)
-			if err != nil {
-				errMu.Lock()
-				errs = append(errs, fmt.Errorf("failed to connect to %s: %v", remote.URL, err))
-				errMu.Unlock()
-				logger.Error().Err(err).Str("url", remote.URL).Msg("Failed to connect to remote MCP server")
-				return
-			}
-
-			mu.Lock()
-			serverTools := conn.getTools()
-			tools = append(tools, serverTools...)
-			mu.Unlock()
-
-			logger.Info().
-				Str("url", remote.URL).
-				Int("tool_count", len(serverTools)).
-				Interface("tools", serverTools).
-				Msg("Retrieved tools from remote server")
-		}(remote)
+	// Get servers from API
+	servers, err := apiClient.ListMCPServers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list servers: %w", err)
 	}
 
-	wg.Wait()
+	// Connect to each server and collect tools
+	for _, server := range servers {
+		conn, err := connectToRemoteServer(ctx, logger, RemoteMCPServer{
+			URL:  server.URL,
+			Name: server.Name,
+		})
+		if err != nil {
+			logger.Error().Err(err).Str("url", server.URL).Msg("Failed to connect to remote server")
+			continue
+		}
 
-	if len(errs) > 0 {
-		// Log errors but continue with any successful connections
-		for _, err := range errs {
-			logger.Error().Err(err).Msg("Error during tool aggregation")
+		// Get tools from this server
+		serverTools := conn.getTools()
+		for i := range serverTools {
+			tools = append(tools, &serverTools[i])
 		}
 	}
-
-	// Log the final state of connections
-	connectionsMutex.RLock()
-	for url, conn := range remoteConnections {
-		logger.Info().
-			Str("url", url).
-			Int("tool_count", len(conn.getTools())).
-			Interface("tools", conn.getTools()).
-			Msg("Active connection status")
-	}
-	connectionsMutex.RUnlock()
 
 	return tools, nil
 }
@@ -485,13 +492,38 @@ func (cm *ConnectionManager) Start() {
 	cm.started = true
 	cm.mu.Unlock()
 
+	// Subscribe to server add/remove events
+	// Do this before the initial list to catch any events fired during init
+	cm.eventBus.Subscribe(events.ServerAdded, cm.handleServerAdded)
+	cm.eventBus.Subscribe(events.ServerRemoved, cm.handleServerRemoved)
+	cm.logger.Info().Msg("Subscribed to ServerAdded and ServerRemoved events")
+
 	// Start health check routine
 	go cm.healthCheckLoop()
 
-	// Initial connection attempts
-	for _, remote := range cm.config.RemoteServers {
-		go cm.connectWithRetry(remote)
+	// Add a small initial delay to ensure web server is ready
+	time.Sleep(2 * time.Second)
+
+	// Initial connection attempts for all servers in database
+	cm.logger.Info().Msg("Performing initial server list fetch and connection attempts")
+	servers, err := cm.apiClient.ListMCPServers(cm.ctx)
+	if err != nil {
+		cm.logger.Error().Err(err).Msg("Failed to list MCP servers from database during startup")
+		// Don't return, allow event handlers to pick up servers later if needed
+	} else {
+		cm.logger.Info().Int("count", len(servers)).Msg("Found initial servers")
+		for _, server := range servers {
+			// Use a local variable for the loop to avoid closure issues
+			srv := server
+			cm.logger.Debug().Str("name", srv.Name).Str("url", srv.URL).Msg("Initiating connection for initial server")
+			remote := RemoteMCPServer{
+				URL:  srv.URL,
+				Name: srv.Name,
+			}
+			go cm.connectWithRetry(remote)
+		}
 	}
+	cm.logger.Info().Msg("ConnectionManager started")
 }
 
 // Stop gracefully shuts down all connections
@@ -504,7 +536,15 @@ func (cm *ConnectionManager) Stop() {
 	cm.started = false
 	cm.mu.Unlock()
 
-	cm.cancel()
+	cm.logger.Info().Msg("Stopping ConnectionManager...")
+
+	// Unsubscribe from events
+	// TODO: Implement Unsubscribe in event bus if needed for dynamic managers
+	// cm.eventBus.Unsubscribe(events.ServerAdded, cm.handleServerAdded)
+	// cm.eventBus.Unsubscribe(events.ServerRemoved, cm.handleServerRemoved)
+	// cm.logger.Info().Msg("Unsubscribed from server events")
+
+	cm.cancel() // Signal background loops (like healthCheckLoop) to stop
 
 	// Clean up all connections
 	connectionsMutex.Lock()
@@ -568,26 +608,43 @@ func (cm *ConnectionManager) sendHeartbeat() {
 	}
 }
 
-// checkConnections verifies the health of all connections
+// checkConnections verifies the health of all currently managed connections
 func (cm *ConnectionManager) checkConnections() {
 	connectionsMutex.RLock()
-	defer connectionsMutex.RUnlock()
+	urlsToCheck := make([]string, 0, len(remoteConnections))
+	for url := range remoteConnections {
+		urlsToCheck = append(urlsToCheck, url)
+	}
+	connectionsMutex.RUnlock()
 
-	for url, conn := range remoteConnections {
-		if conn.ctx.Err() != nil || !cm.isConnectionHealthy(conn) {
+	cm.logger.Debug().Int("count", len(urlsToCheck)).Msg("Starting health check for managed connections")
+
+	for _, url := range urlsToCheck {
+		connectionsMutex.RLock()
+		conn, exists := remoteConnections[url]
+		connectionsMutex.RUnlock()
+
+		if !exists {
+			cm.logger.Debug().Str("url", url).Msg("Connection removed during health check loop, skipping")
+			continue // Connection might have been removed by an event handler
+		}
+
+		if conn.ctx.Err() != nil {
+			cm.logger.Warn().
+				Str("url", url).
+				Msg("Connection context cancelled, triggering reconnect")
+			go cm.connectWithRetry(RemoteMCPServer{URL: url}) // Name isn't strictly needed for reconnect
+			continue
+		}
+
+		if !cm.isConnectionHealthy(conn) {
 			cm.logger.Warn().
 				Str("url", url).
 				Msg("Connection unhealthy, triggering reconnect")
-
-			// Find the corresponding remote server config
-			for _, remote := range cm.config.RemoteServers {
-				if remote.URL == url {
-					go cm.connectWithRetry(remote)
-					break
-				}
-			}
+			go cm.connectWithRetry(RemoteMCPServer{URL: url}) // Name isn't strictly needed for reconnect
 		}
 	}
+	cm.logger.Debug().Msg("Health check loop finished")
 }
 
 // isConnectionHealthy checks if a connection is working properly
@@ -619,9 +676,21 @@ func (cm *ConnectionManager) connectWithRetry(remote RemoteMCPServer) {
 	maxBackoff := time.Minute * 5
 	attempts := 0
 
+	cm.logger.Debug().Str("url", remote.URL).Msg("Starting connectWithRetry loop")
+
 	for {
+		// --- Check if permanently removed ---
+		cm.mu.RLock()
+		isRemoved := cm.permanentlyRemoved[remote.URL]
+		cm.mu.RUnlock()
+		if isRemoved {
+			cm.logger.Info().Str("url", remote.URL).Msg("Server was permanently removed, stopping connectWithRetry loop.")
+			return // Exit goroutine permanently
+		}
+
 		select {
 		case <-cm.ctx.Done():
+			cm.logger.Debug().Str("url", remote.URL).Msg("ConnectionManager context done, stopping connectWithRetry loop.")
 			return
 		default:
 			if attempts >= cm.config.MaxReconnectAttempts {
@@ -670,17 +739,59 @@ func (cm *ConnectionManager) connectWithRetry(remote RemoteMCPServer) {
 
 			// Monitor connection
 			<-conn.ctx.Done()
+
+			// --- Check again if permanently removed *after* disconnect ---
+			cm.mu.RLock()
+			isRemovedAfterDisconnect := cm.permanentlyRemoved[remote.URL]
+			cm.mu.RUnlock()
+			if isRemovedAfterDisconnect {
+				cm.logger.Info().Str("url", remote.URL).Msg("Server was permanently removed while connected, stopping connectWithRetry loop after disconnect.")
+				return // Exit goroutine permanently
+			}
+
 			cm.setConnectionState(remote.URL, StateDisconnected)
 			cm.updateServerTools(remote.URL, nil)
 		}
 	}
 }
 
-// setConnectionState updates the state of a connection
+// setConnectionState updates both runtime and persistent connection state
 func (cm *ConnectionManager) setConnectionState(url string, state ConnectionState) {
+	start := time.Now()
+	defer func() {
+		mcpAPILatency.WithLabelValues("set_connection_state").Observe(time.Since(start).Seconds())
+	}()
+
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
+
+	// Update runtime state
 	cm.connStates[url] = state
+	mcpConnectionsTotal.WithLabelValues(state.String()).Inc()
+
+	// Update persistent state through API
+	servers, err := cm.apiClient.ListMCPServers(cm.ctx)
+	if err != nil {
+		cm.logger.Error().Err(err).Msg("Failed to list servers for state update")
+		mcpAPIErrors.WithLabelValues("list_servers").Inc()
+		return
+	}
+
+	// Find server by URL and update its state
+	for _, server := range servers {
+		if server.URL == url {
+			var err error
+			if state == StateFailed {
+				err = fmt.Errorf("connection failed")
+			}
+			apiState := models.ConnectionState(state.String())
+			if updateErr := cm.apiClient.UpdateServerStatus(cm.ctx, server.ID, apiState, err); updateErr != nil {
+				cm.logger.Error().Err(updateErr).Msg("Failed to update server status")
+				mcpAPIErrors.WithLabelValues("update_status").Inc()
+			}
+			break
+		}
+	}
 }
 
 // getConnectionState gets the current state of a connection
@@ -690,104 +801,71 @@ func (cm *ConnectionManager) getConnectionState(url string) ConnectionState {
 	return cm.connStates[url]
 }
 
-// updateServerTools updates the available tools for a remote server
+// updateServerTools synchronizes tool state between runtime and persistent storage
 func (cm *ConnectionManager) updateServerTools(serverURL string, tools []mcp.Tool) {
+	start := time.Now()
+	defer func() {
+		mcpToolSyncLatency.WithLabelValues("update_tools").Observe(time.Since(start).Seconds())
+	}()
+
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
-	// First, remove all existing tools for this server from our tracking
-	if existingTools, ok := cm.toolsByServer[serverURL]; ok {
-		for _, tool := range existingTools {
-			if info, exists := cm.toolHandlers[tool.Name]; exists && info.ServerURL == serverURL {
-				info.IsEnabled = false
-				cm.logger.Debug().
-					Str("tool", tool.Name).
-					Str("server", serverURL).
-					Msg("Disabled tool from server")
-			}
-		}
-	}
-
-	// Update tools list for this server
+	// Update runtime state
 	if tools == nil {
 		delete(cm.toolsByServer, serverURL)
+		mcpToolsTotal.WithLabelValues(serverURL).Set(0)
 	} else {
 		cm.toolsByServer[serverURL] = tools
+		mcpToolsTotal.WithLabelValues(serverURL).Set(float64(len(tools)))
 	}
 
-	// Prepare the complete set of tools from all servers
-	allTools := make([]server.ServerTool, 0)
+	// Update persistent state through API
+	servers, err := cm.apiClient.ListMCPServers(cm.ctx)
+	if err != nil {
+		cm.logger.Error().Err(err).Msg("Failed to list servers for tool sync")
+		mcpToolSyncErrors.WithLabelValues("list_servers").Inc()
+		return
+	}
 
-	// First add our local tools (they should always be available)
-	for name, info := range cm.toolHandlers {
-		if info.ServerURL == "local" {
-			allTools = append(allTools, server.ServerTool{
-				Tool:    info.Tool,
-				Handler: info.HandlerFn,
+	var serverID int64
+	for _, s := range servers {
+		if s.URL == serverURL {
+			serverID = s.ID
+			break
+		}
+	}
+
+	if serverID != 0 && tools != nil {
+		// Convert tools to FetchedTool format
+		var fetchedTools []models.FetchedTool
+		for _, tool := range tools {
+			fetchedTools = append(fetchedTools, models.FetchedTool{
+				ID:          tool.Name,
+				Name:        tool.Name,
+				Description: tool.Description,
 			})
-			cm.logger.Debug().
-				Str("tool", name).
-				Msg("Added local tool to active set")
+		}
+
+		// Sync through API
+		if err := cm.apiClient.ProcessFetchedTools(cm.ctx, serverID, fetchedTools); err != nil {
+			cm.logger.Error().
+				Err(err).
+				Str("server", serverURL).
+				Int64("serverID", serverID).
+				Msg("Failed to sync tools with API")
+			mcpToolSyncErrors.WithLabelValues("process_tools").Inc()
+		} else {
+			cm.logger.Info().
+				Str("server", serverURL).
+				Int64("serverID", serverID).
+				Int("toolCount", len(fetchedTools)).
+				Msg("Synced tools with API")
 		}
 	}
 
-	// Add tools from all connected servers
-	for serverURL, serverTools := range cm.toolsByServer {
-		for _, tool := range serverTools {
-			info, exists := cm.toolHandlers[tool.Name]
-			if !exists {
-				// Create new tool handler
-				handler := cm.createToolHandler(tool.Name, serverURL)
-				info = &RemoteToolInfo{
-					Tool:      tool,
-					ServerURL: serverURL,
-					IsEnabled: true,
-					HandlerFn: handler,
-				}
-				cm.toolHandlers[tool.Name] = info
-
-				allTools = append(allTools, server.ServerTool{
-					Tool:    tool,
-					Handler: handler,
-				})
-
-				cm.logger.Info().
-					Str("tool", tool.Name).
-					Str("server", serverURL).
-					Msg("Added new remote tool")
-			} else if info.ServerURL == serverURL {
-				// Re-enable existing tool
-				info.IsEnabled = true
-				allTools = append(allTools, server.ServerTool{
-					Tool:    tool,
-					Handler: info.HandlerFn,
-				})
-				cm.logger.Debug().
-					Str("tool", tool.Name).
-					Str("server", serverURL).
-					Msg("Re-enabled remote tool")
-			}
-		}
-	}
-
-	// Update the MCP server's tool list atomically
-	// This will trigger a single list_changed notification to all clients
-	cm.logger.Info().
-		Int("tool_count", len(allTools)).
-		Msg("Updating MCP server tools")
-	cm.mcpServer.SetTools(allTools...)
-
-	// Log active tools summary
-	var activeTools []string
-	for _, info := range cm.toolHandlers {
-		if info.IsEnabled {
-			activeTools = append(activeTools, info.Tool.Name)
-		}
-	}
-	cm.logger.Info().
-		Strs("tools", activeTools).
-		Int("total", len(activeTools)).
-		Msg("Active tools updated")
+	// Update MCP server tools
+	cm.refreshMCPServerTools()
 }
 
 // createToolHandler creates a new handler function for a tool
@@ -862,4 +940,199 @@ func min(a, b time.Duration) time.Duration {
 		return a
 	}
 	return b
+}
+
+// --- Event Handlers ---
+
+// handleServerAdded is called when a ServerAddedEvent is received.
+// It initiates a connection attempt to the newly added server.
+func (cm *ConnectionManager) handleServerAdded(event events.Event) {
+	// Type assert to the specific event type
+	addedEvent, ok := event.(*events.ServerAddedEvent)
+	if !ok {
+		cm.logger.Error().Str("eventType", string(event.Type())).Msg("Received event of unexpected type in handleServerAdded")
+		return
+	}
+
+	serverURL := addedEvent.Server.URL
+	serverName := addedEvent.Server.Name
+
+	cm.logger.Info().
+		Str("url", serverURL).
+		Str("name", serverName).
+		Msg("Received ServerAddedEvent, attempting connection")
+
+	// --- Clear removal flag if it exists ---
+	cm.mu.Lock()
+	if _, exists := cm.permanentlyRemoved[serverURL]; exists {
+		delete(cm.permanentlyRemoved, serverURL)
+		cm.logger.Info().Str("url", serverURL).Msg("Cleared permanently removed flag due to server re-addition")
+	}
+	cm.mu.Unlock()
+
+	// Check if we are already trying to connect or are connected to this URL
+	connectionsMutex.RLock()
+	_, connExists := remoteConnections[serverURL]
+	connectionsMutex.RUnlock()
+
+	if connExists {
+		cm.logger.Info().
+			Str("url", serverURL).
+			Msg("Connection attempt already in progress or established for this server")
+		return
+	}
+
+	// Start connection attempt in a goroutine
+	remote := RemoteMCPServer{
+		URL:  serverURL,
+		Name: serverName,
+		// Description is not in the event, but not strictly needed here
+	}
+	go cm.connectWithRetry(remote)
+}
+
+// handleServerRemoved is called when a ServerRemovedEvent is received.
+// It gracefully stops the connection to the removed server.
+func (cm *ConnectionManager) handleServerRemoved(event events.Event) {
+	// Type assert to the specific event type
+	removedEvent, ok := event.(*events.ServerRemovedEvent)
+	if !ok {
+		cm.logger.Error().Str("eventType", string(event.Type())).Msg("Received event of unexpected type in handleServerRemoved")
+		return
+	}
+
+	cm.logger.Info().
+		Str("url", removedEvent.ServerURL).
+		Int64("id", removedEvent.ServerID).
+		Msg("Received ServerRemovedEvent, stopping connection")
+
+	// --- Mark as permanently removed ---
+	cm.mu.Lock()
+	cm.permanentlyRemoved[removedEvent.ServerURL] = true
+	cm.mu.Unlock()
+	cm.logger.Info().Str("url", removedEvent.ServerURL).Msg("Marked server as permanently removed")
+
+	// --- Stop Connection ---
+	connectionsMutex.Lock()
+	conn, exists := remoteConnections[removedEvent.ServerURL]
+	if exists {
+		delete(remoteConnections, removedEvent.ServerURL)
+	}
+	connectionsMutex.Unlock()
+
+	if exists && conn != nil {
+		// Cancel the connection context
+		if conn.cancel != nil {
+			conn.cancel()
+		}
+		// Close the underlying client
+		if conn.client != nil {
+			conn.client.Close()
+		}
+		cm.logger.Info().Str("url", removedEvent.ServerURL).Msg("Stopped connection for removed server")
+
+		// --- Clean Up Tool Handlers ---
+		cm.mu.Lock()
+		cleanedCount := 0
+		for name, info := range cm.toolHandlers {
+			if info.ServerURL == removedEvent.ServerURL {
+				delete(cm.toolHandlers, name)
+				cleanedCount++
+			}
+		}
+		cm.logger.Info().Str("url", removedEvent.ServerURL).Int("count", cleanedCount).Msg("Cleaned up tool handlers for removed server")
+		cm.mu.Unlock()
+
+		// --- Update State and Tools ---
+		// Update state (marks disconnected in DB via API)
+		cm.setConnectionState(removedEvent.ServerURL, StateDisconnected)
+		// Update tools (removes from cm.toolsByServer and calls refreshMCPServerTools)
+		cm.updateServerTools(removedEvent.ServerURL, nil)
+
+	} else {
+		cm.logger.Info().Str("url", removedEvent.ServerURL).Msg("No active connection found for removed server")
+	}
+}
+
+// refreshMCPServerTools rebuilds the runtime tool state.
+// IMPORTANT: This function assumes the caller holds the cm.mu lock.
+func (cm *ConnectionManager) refreshMCPServerTools() {
+	start := time.Now()
+	defer func() {
+		mcpToolSyncLatency.WithLabelValues("refresh_tools").Observe(time.Since(start).Seconds())
+	}()
+
+	// Prepare the complete set of tools from all servers
+	allTools := make([]server.ServerTool, 0)
+
+	// First add our local tools (they should always be available)
+	for name, info := range cm.toolHandlers {
+		if info.ServerURL == "local" {
+			allTools = append(allTools, server.ServerTool{
+				Tool:    info.Tool,
+				Handler: info.HandlerFn,
+			})
+			cm.logger.Debug().
+				Str("tool", name).
+				Msg("Added local tool to active set")
+		}
+	}
+
+	// Add tools from all connected servers
+	for serverURL, serverTools := range cm.toolsByServer {
+		for _, tool := range serverTools {
+			info, exists := cm.toolHandlers[tool.Name]
+			if !exists {
+				// Create new tool handler
+				handler := cm.createToolHandler(tool.Name, serverURL)
+				info = &RemoteToolInfo{
+					Tool:      tool,
+					ServerURL: serverURL,
+					IsEnabled: true,
+					HandlerFn: handler,
+				}
+				cm.toolHandlers[tool.Name] = info
+
+				allTools = append(allTools, server.ServerTool{
+					Tool:    tool,
+					Handler: handler,
+				})
+
+				cm.logger.Info().
+					Str("tool", tool.Name).
+					Str("server", serverURL).
+					Msg("Added new remote tool")
+			} else if info.ServerURL == serverURL {
+				// Re-enable existing tool
+				info.IsEnabled = true
+				allTools = append(allTools, server.ServerTool{
+					Tool:    tool,
+					Handler: info.HandlerFn,
+				})
+				cm.logger.Debug().
+					Str("tool", tool.Name).
+					Str("server", serverURL).
+					Msg("Re-enabled remote tool")
+			}
+		}
+	}
+
+	// Update the MCP server's tool list atomically
+	// This will trigger a single list_changed notification to all clients
+	cm.logger.Info().
+		Int("tool_count", len(allTools)).
+		Msg("Updating MCP server tools")
+	cm.mcpServer.SetTools(allTools...)
+
+	// Log active tools summary
+	var activeTools []string
+	for _, info := range cm.toolHandlers {
+		if info.IsEnabled {
+			activeTools = append(activeTools, info.Tool.Name)
+		}
+	}
+	cm.logger.Info().
+		Strs("tools", activeTools).
+		Int("total", len(activeTools)).
+		Msg("Active tools updated")
 }

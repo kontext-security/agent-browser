@@ -8,6 +8,31 @@ import (
 	_ "github.com/mattn/go-sqlite3" // SQLite driver
 )
 
+// Define schema locally for tests (copied from database.go)
+const schema = `
+	CREATE TABLE IF NOT EXISTS mcp_servers (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		url TEXT NOT NULL UNIQUE,
+		connection_state TEXT DEFAULT 'disconnected',
+		last_error TEXT,
+		last_checked_at DATETIME,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE TABLE IF NOT EXISTS tools (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		external_id TEXT NOT NULL, -- ID from the source server
+		source_server_id INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, -- Added this column
+		FOREIGN KEY (source_server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE,
+		UNIQUE (source_server_id, external_id)
+	);
+	`
+
 // setupTestDB creates an in-memory SQLite DB for testing and returns it.
 // It ensures the schema is applied.
 func setupTestDB(t *testing.T) *DB {
@@ -25,6 +50,7 @@ func setupTestDB(t *testing.T) *DB {
 	}
 
 	// Ensure schema is applied (New should do this, but double-check)
+	// Apply the local schema definition
 	_, err = db.Exec(schema)
 	if err != nil {
 		_ = db.Close() // Explicitly ignore Close error
@@ -193,22 +219,27 @@ func TestUpdateServerStatus(t *testing.T) {
 		t.Fatalf("AddServer failed: %v", err)
 	}
 
-	// Initial state check (should be nil)
+	// Initial state check (should be nil/default)
 	s1, _ := db.GetServerByID(id)
-	if s1.LastCheckedAt != nil || s1.LastError != nil {
-		t.Fatalf("Initial server status not nil: LastCheckedAt=%v, LastError=%v", s1.LastCheckedAt, s1.LastError)
+	if s1.LastCheckedAt != nil || s1.LastError != nil || s1.ConnectionState != models.ConnectionStateDisconnected {
+		t.Fatalf("Initial server status incorrect: State=%s, LastCheckedAt=%v, LastError=%v", s1.ConnectionState, s1.LastCheckedAt, s1.LastError)
 	}
 
 	// Update status with error
 	errMsg := "Fetch failed"
+	errMsgPtr := &errMsg                                 // Need a pointer
 	checkTime1 := time.Now().UTC().Truncate(time.Second) // Truncate for comparison
-	err = db.UpdateServerStatus(id, &errMsg, checkTime1)
+	// Add the state argument
+	err = db.UpdateServerStatus(id, models.ConnectionStateFailed, errMsgPtr, checkTime1)
 	if err != nil {
 		t.Fatalf("UpdateServerStatus (with error) failed: %v", err)
 	}
 
 	// Verify update 1
 	s2, _ := db.GetServerByID(id)
+	if s2.ConnectionState != models.ConnectionStateFailed {
+		t.Errorf("UpdateServerStatus mismatch (1): State got %s, want %s", s2.ConnectionState, models.ConnectionStateFailed)
+	}
 	if s2.LastCheckedAt == nil || !s2.LastCheckedAt.Equal(checkTime1) {
 		t.Errorf("UpdateServerStatus mismatch (1): LastCheckedAt got %v, want %v", s2.LastCheckedAt, checkTime1)
 	}
@@ -218,13 +249,17 @@ func TestUpdateServerStatus(t *testing.T) {
 
 	// Update status without error
 	checkTime2 := time.Now().UTC().Truncate(time.Second).Add(5 * time.Second)
-	err = db.UpdateServerStatus(id, nil, checkTime2) // nil error
+	// Add the state argument, pass nil for error pointer
+	err = db.UpdateServerStatus(id, models.ConnectionStateConnected, nil, checkTime2)
 	if err != nil {
 		t.Fatalf("UpdateServerStatus (without error) failed: %v", err)
 	}
 
 	// Verify update 2
 	s3, _ := db.GetServerByID(id)
+	if s3.ConnectionState != models.ConnectionStateConnected {
+		t.Errorf("UpdateServerStatus mismatch (2): State got %s, want %s", s3.ConnectionState, models.ConnectionStateConnected)
+	}
 	if s3.LastCheckedAt == nil || !s3.LastCheckedAt.Equal(checkTime2) {
 		t.Errorf("UpdateServerStatus mismatch (2): LastCheckedAt got %v, want %v", s3.LastCheckedAt, checkTime2)
 	}
@@ -253,9 +288,13 @@ func TestUpsertTool(t *testing.T) {
 	}
 
 	// 1. Insert
-	err = db.UpsertTool(tool1)
+	// Capture both return values
+	added, err := db.UpsertTool(tool1)
 	if err != nil {
 		t.Fatalf("UpsertTool (insert) failed: %v", err)
+	}
+	if !added {
+		t.Error("UpsertTool (insert) should have returned added=true")
 	}
 
 	// Verify insert by listing
@@ -273,18 +312,19 @@ func TestUpsertTool(t *testing.T) {
 	if insertedTool.ID <= 0 {
 		t.Error("Expected positive internal ID after insert")
 	}
-	if insertedTool.LastUpdatedAt.IsZero() {
-		t.Error("Expected LastUpdatedAt to be set after insert")
+	// Use UpdatedAt field
+	if insertedTool.UpdatedAt.IsZero() {
+		t.Error("Expected UpdatedAt to be set after insert")
 	}
-	initialUpdateTime := insertedTool.LastUpdatedAt
+	initialUpdateTime := insertedTool.UpdatedAt // Use UpdatedAt
 
-	// Ensure LastUpdatedAt is recent (e.g., within last 5 seconds)
+	// Ensure UpdatedAt is recent (e.g., within last 5 seconds)
 	if time.Since(initialUpdateTime) > 5*time.Second {
-		t.Errorf("LastUpdatedAt (%v) seems too old after insert", initialUpdateTime)
+		t.Errorf("UpdatedAt (%v) seems too old after insert", initialUpdateTime)
 	}
 
 	// 2. Update (same ExternalID, SourceServerID)
-	// Need a slight delay to ensure LastUpdatedAt changes detectably
+	// Need a slight delay to ensure UpdatedAt changes detectably
 	time.Sleep(10 * time.Millisecond)
 
 	updatedTool1 := models.Tool{
@@ -294,9 +334,13 @@ func TestUpsertTool(t *testing.T) {
 		Description:    "Does awesome things better", // Changed description
 	}
 
-	err = db.UpsertTool(updatedTool1)
+	// Capture both return values
+	added, err = db.UpsertTool(updatedTool1)
 	if err != nil {
 		t.Fatalf("UpsertTool (update) failed: %v", err)
+	}
+	if added {
+		t.Error("UpsertTool (update) should have returned added=false")
 	}
 
 	// Verify update
@@ -315,8 +359,9 @@ func TestUpsertTool(t *testing.T) {
 		t.Errorf("Updated tool mismatch: got Name='%s', Desc='%s', want Name='%s', Desc='%s'",
 			retrievedUpdatedTool.Name, retrievedUpdatedTool.Description, updatedTool1.Name, updatedTool1.Description)
 	}
-	if retrievedUpdatedTool.LastUpdatedAt.IsZero() || retrievedUpdatedTool.LastUpdatedAt.Equal(initialUpdateTime) {
-		t.Errorf("Expected LastUpdatedAt to change after update, but got %v (initial was %v)", retrievedUpdatedTool.LastUpdatedAt, initialUpdateTime)
+	// Use UpdatedAt field
+	if retrievedUpdatedTool.UpdatedAt.IsZero() || retrievedUpdatedTool.UpdatedAt.Equal(initialUpdateTime) {
+		t.Errorf("Expected UpdatedAt to change after update, but got %v (initial was %v)", retrievedUpdatedTool.UpdatedAt, initialUpdateTime)
 	}
 }
 
@@ -335,7 +380,8 @@ func TestUpsertTool_UniqueConstraint(t *testing.T) {
 	}
 
 	// Add tool for server 1
-	err := db.UpsertTool(tool)
+	// Capture both return values (using _)
+	_, err := db.UpsertTool(tool)
 	if err != nil {
 		t.Fatalf("UpsertTool for server 1 failed: %v", err)
 	}
@@ -343,7 +389,8 @@ func TestUpsertTool_UniqueConstraint(t *testing.T) {
 	// Add tool with same ExternalID but for server 2 (should succeed)
 	tool.SourceServerID = serverID2
 	tool.Description = "From Server 2"
-	err = db.UpsertTool(tool)
+	// Capture both return values (using _)
+	_, err = db.UpsertTool(tool)
 	if err != nil {
 		t.Fatalf("UpsertTool for server 2 with same external ID failed: %v", err)
 	}
@@ -376,13 +423,15 @@ func TestListTools(t *testing.T) {
 	}
 
 	for _, tool := range toolsS1 {
-		err := db.UpsertTool(tool)
+		// Capture both return values (using _)
+		_, err := db.UpsertTool(tool)
 		if err != nil {
 			t.Fatalf("UpsertTool failed: %v", err)
 		}
 	}
 	for _, tool := range toolsS2 {
-		err := db.UpsertTool(tool)
+		// Capture both return values (using _)
+		_, err := db.UpsertTool(tool)
 		if err != nil {
 			t.Fatalf("UpsertTool failed: %v", err)
 		}
@@ -433,13 +482,15 @@ func TestRemoveToolsByServerID(t *testing.T) {
 	servID1, _ := db.AddServer("S1", "http://s1.rm")
 	servID2, _ := db.AddServer("S2", "http://s2.keep")
 
-	err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
+	// Capture both return values (using _)
+	_, err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
 
 	// Add a tool for server 2 as well
-	err = db.UpsertTool(models.Tool{ExternalID: "t2b", SourceServerID: servID2, Name: "Tool B2"})
+	// Capture both return values (using _)
+	_, err = db.UpsertTool(models.Tool{ExternalID: "t2b", SourceServerID: servID2, Name: "Tool B2"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
@@ -472,15 +523,18 @@ func TestForeignKey_CascadeDelete(t *testing.T) {
 	servID1, _ := db.AddServer("ServerToDelete", "http://s1.delete.me")
 	servID2, _ := db.AddServer("ServerToKeep", "http://s2.keep.me")
 
-	err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
+	// Capture both return values (using _)
+	_, err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
-	err = db.UpsertTool(models.Tool{ExternalID: "t1b", SourceServerID: servID1, Name: "Tool B1"})
+	// Capture both return values (using _)
+	_, err = db.UpsertTool(models.Tool{ExternalID: "t1b", SourceServerID: servID1, Name: "Tool B1"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
-	err = db.UpsertTool(models.Tool{ExternalID: "t2a", SourceServerID: servID2, Name: "Tool A2"})
+	// Capture both return values (using _)
+	_, err = db.UpsertTool(models.Tool{ExternalID: "t2a", SourceServerID: servID2, Name: "Tool A2"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}

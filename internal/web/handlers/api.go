@@ -9,30 +9,21 @@ import (
 	"strings"
 
 	"github.com/co-browser/agent-browser/internal/backend"
+	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/log"
-	"github.com/co-browser/agent-browser/internal/updater"
 	// "github.com/gorilla/mux" // Example: Assuming a router like gorilla/mux for path params
 )
 
 // APIHandlers holds dependencies for API endpoints.
 type APIHandlers struct {
 	backendService backend.Service
-	updaterService updater.Service
 	logger         log.Logger
-	configExporter interface {
-		GenerateConfigJSON() ([]byte, error)
-	}
-	// TODO: Add other dependencies like config service if needed
 }
 
 // NewAPIHandlers creates a new instance of APIHandlers.
-func NewAPIHandlers(bs backend.Service, us updater.Service, ce interface {
-	GenerateConfigJSON() ([]byte, error)
-}, logger log.Logger) *APIHandlers {
+func NewAPIHandlers(bs backend.Service, logger log.Logger) *APIHandlers {
 	return &APIHandlers{
 		backendService: bs,
-		updaterService: us,
-		configExporter: ce,
 		logger:         logger,
 	}
 }
@@ -56,10 +47,10 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	mux.HandleFunc("GET /api/mcp/servers/", h.routeServerGetRequests)
 
 	// For PUT requests (update server)
-	mux.HandleFunc("PUT /api/mcp/servers/", h.UpdateMCPServer)
+	mux.HandleFunc("PUT /api/mcp/servers/", h.routeServerPutRequests)
 
 	// For DELETE requests (remove server)
-	mux.HandleFunc("DELETE /api/mcp/servers/", h.RemoveMCPServer)
+	mux.HandleFunc("DELETE /api/mcp/servers/", h.routeServerDeleteRequests)
 
 	// For POST requests (rediscover tools)
 	mux.HandleFunc("POST /api/mcp/servers/", h.routeServerPostRequests)
@@ -67,9 +58,6 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	// Tool management endpoints
 	mux.HandleFunc("GET /api/mcp/tools", h.ListAllTools)
 	mux.HandleFunc("POST /api/mcp/rediscover-tools", h.RediscoverAllTools)
-
-	// Config export endpoint
-	mux.HandleFunc("GET /api/config/export", h.HandleConfigExport)
 
 	// API documentation endpoints
 	mux.HandleFunc("GET /api/docs/openapi.yaml", h.ServeOpenAPISpec)
@@ -129,10 +117,51 @@ func (h *APIHandlers) routeServerPostRequests(w http.ResponseWriter, r *http.Req
 	}
 
 	// Route based on subpath
-	if subpath == "rediscover-tools" {
+	switch subpath {
+	case "tools":
+		// POST /api/mcp/servers/:id/tools - Update server tools
+		h.UpdateServerTools(w, r, serverID)
+	case "rediscover-tools":
 		// POST /api/mcp/servers/:id/rediscover-tools
 		h.RediscoverServerTools(w, r, serverID)
-	} else {
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// routeServerPutRequests handles PUT requests for server-specific paths
+func (h *APIHandlers) routeServerPutRequests(w http.ResponseWriter, r *http.Request) {
+	serverID, subpath, err := parseServerPath(r.URL.Path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	switch subpath {
+	case "":
+		// PUT /api/mcp/servers/:id - Update server name/url
+		h.UpdateMCPServer(w, r, serverID)
+	case "status":
+		// PUT /api/mcp/servers/:id/status - Update server connection status
+		h.UpdateMCPServerStatus(w, r, serverID)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// routeServerDeleteRequests handles DELETE requests for server-specific paths (Recommended structure)
+func (h *APIHandlers) routeServerDeleteRequests(w http.ResponseWriter, r *http.Request) {
+	serverID, subpath, err := parseServerPath(r.URL.Path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	switch subpath {
+	case "":
+		// DELETE /api/mcp/servers/:id - Remove server
+		h.RemoveMCPServer(w, r, serverID)
+	default:
 		http.NotFound(w, r)
 	}
 }
@@ -263,98 +292,57 @@ type updateServerRequest struct {
 }
 
 // UpdateMCPServer handles PUT /api/mcp/servers/:id
-func (h *APIHandlers) UpdateMCPServer(w http.ResponseWriter, r *http.Request) {
-	// Extract server ID from the path
-	path := r.URL.Path[len("/api/mcp/servers/"):]
-	parts := splitPath(path)
-	if len(parts) == 0 {
-		http.Error(w, "Missing server ID in path", http.StatusBadRequest)
-		return
-	}
-
-	idStr := parts[0]
-	id, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid server ID format: %s", idStr), http.StatusBadRequest)
-		return
-	}
-
+// It updates the name and URL of the specified server.
+func (h *APIHandlers) UpdateMCPServer(w http.ResponseWriter, r *http.Request, serverID int64) {
 	var req updateServerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
 	}
 
-	// Verify server exists
-	existingServer, err := h.backendService.GetMCPServer(id)
+	if req.Name == "" || req.URL == "" {
+		http.Error(w, "Server name and URL are required for update", http.StatusBadRequest)
+		return
+	}
+
+	// Call the backend service to perform the update
+	updatedServer, err := h.backendService.UpdateMCPServer(serverID, req.Name, req.URL)
 	if err != nil {
-		h.logger.Error().Err(err).Int64("serverId", id).Msg("Error checking server existence for update")
-		http.Error(w, fmt.Sprintf("Failed to check server existence: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	if existingServer == nil {
-		http.Error(w, fmt.Sprintf("MCP server with ID %d not found", id), http.StatusNotFound)
-		return
-	}
-
-	// For now, since we don't have an update method, we'll remove and add
-	// Note: In a real implementation, you would create a proper update method in the backend service
-	// This is a temporary approach and has race conditions and other issues
-	if err := h.backendService.RemoveMCPServer(id); err != nil {
-		h.logger.Error().Err(err).Int64("serverId", id).Msg("Error removing server during update")
-		http.Error(w, fmt.Sprintf("Failed to update server: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	updatedServer, err := h.backendService.AddMCPServer(req.Name, req.URL)
-	if err != nil {
-		h.logger.Error().Err(err).Msg("Error adding updated server")
-		// Try to restore the original server if update fails
-		_, restoreErr := h.backendService.AddMCPServer(existingServer.Name, existingServer.URL)
-		if restoreErr != nil {
-			h.logger.Error().Err(restoreErr).Msg("Failed to restore original server after update failure")
+		h.logger.Error().Err(err).Int64("serverID", serverID).Msg("Error updating MCP server via API")
+		// Check for specific backend errors
+		if strings.Contains(err.Error(), "not found") { // Basic check
+			http.Error(w, fmt.Sprintf("MCP server with ID %d not found", serverID), http.StatusNotFound)
+		} else if strings.Contains(err.Error(), "already exists") { // Basic check for duplicate URL
+			http.Error(w, err.Error(), http.StatusConflict)
+		} else {
+			http.Error(w, fmt.Sprintf("Failed to update server: %v", err), http.StatusInternalServerError)
 		}
-		http.Error(w, fmt.Sprintf("Failed to update server: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(updatedServer); err != nil {
 		h.logger.Error().Err(err).Msg("Error encoding updated server response")
 	}
 }
 
 // RemoveMCPServer handles DELETE /api/mcp/servers/:id
-func (h *APIHandlers) RemoveMCPServer(w http.ResponseWriter, r *http.Request) {
-	// Extract server ID from the path
-	path := r.URL.Path[len("/api/mcp/servers/"):]
-	parts := splitPath(path)
-	if len(parts) == 0 {
-		http.Error(w, "Missing server ID in path", http.StatusBadRequest)
-		return
-	}
-
-	idStr := parts[0]
-	id, err := strconv.ParseInt(idStr, 10, 64)
+func (h *APIHandlers) RemoveMCPServer(w http.ResponseWriter, r *http.Request, serverID int64) {
+	// ID is now parsed in routeServerDeleteRequests
+	err := h.backendService.RemoveMCPServer(serverID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid server ID format: %s", idStr), http.StatusBadRequest)
-		return
-	}
-
-	err = h.backendService.RemoveMCPServer(id)
-	if err != nil {
-		h.logger.Error().Err(err).Int64("serverId", id).Msg("Error removing MCP server via API")
-		// TODO: Check error type for specific responses (e.g., Not Found)
-		if err.Error() == fmt.Sprintf("MCP server with ID %d not found", id) {
-			http.Error(w, err.Error(), http.StatusNotFound) // 404 Not Found
-			return
+		h.logger.Error().Err(err).Int64("serverId", serverID).Msg("Error removing MCP server via API")
+		// Check if error is "not found" vs other internal errors
+		if strings.Contains(err.Error(), "not found") { // Basic check
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else {
+			http.Error(w, "Failed to remove server", http.StatusInternalServerError)
 		}
-		http.Error(w, fmt.Sprintf("Failed to remove server: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent) // 204 No Content
+	w.WriteHeader(http.StatusNoContent) // 204 No Content on successful delete
 }
 
 // --- Tool Management Handlers ---
@@ -388,16 +376,14 @@ func (h *APIHandlers) ListServerTools(w http.ResponseWriter, r *http.Request, se
 
 // RediscoverAllTools handles POST /api/mcp/rediscover-tools
 func (h *APIHandlers) RediscoverAllTools(w http.ResponseWriter, r *http.Request) {
-	// Rediscover tools for all servers
-	h.updaterService.TriggerPoll()
-
+	// Since tool discovery is now handled by the MCP server automatically,
+	// we just return a success message
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted) // 202 Accepted
+	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(map[string]string{
-		"status": "rediscovery_initiated_for_all_servers",
+		"status": "tools_are_automatically_discovered_by_mcp_server",
 	}); err != nil {
 		h.logger.Error().Err(err).Msg("Error encoding rediscovery response")
-		// Headers already sent, can't change status code
 	}
 }
 
@@ -416,18 +402,41 @@ func (h *APIHandlers) RediscoverServerTools(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// The updater service doesn't currently support triggering polls for specific servers
-	// Just trigger a poll for all servers
-	h.updaterService.TriggerPoll()
-
+	// Since tool discovery is now handled by the MCP server automatically,
+	// we just return a success message
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted) // 202 Accepted
+	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":    "rediscovery_initiated",
+		"status":    "tools_are_automatically_discovered_by_mcp_server",
 		"server_id": serverID,
 	}); err != nil {
 		h.logger.Error().Err(err).Msg("Error encoding rediscovery response")
-		// Headers already sent, can't change status code
+	}
+}
+
+// UpdateServerTools handles POST /api/mcp/servers/:id/tools
+func (h *APIHandlers) UpdateServerTools(w http.ResponseWriter, r *http.Request, serverID int64) {
+	var tools []models.FetchedTool
+	if err := json.NewDecoder(r.Body).Decode(&tools); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		return
+	}
+
+	added, updated, err := h.backendService.ProcessFetchedTools(serverID, tools)
+	if err != nil {
+		h.logger.Error().Err(err).Int64("serverID", serverID).Msg("Error processing fetched tools")
+		http.Error(w, fmt.Sprintf("Failed to process tools: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	// Return success with counts
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(map[string]interface{}{
+		"added":   added,
+		"updated": updated,
+	}); err != nil {
+		h.logger.Error().Err(err).Msg("Error encoding response")
 	}
 }
 
@@ -440,20 +449,6 @@ func splitPath(path string) []string {
 		}
 	}
 	return parts
-}
-
-// HandleConfigExport handles the config export API endpoint
-func (h *APIHandlers) HandleConfigExport(w http.ResponseWriter, _ *http.Request) {
-	jsonData, err := h.configExporter.GenerateConfigJSON()
-	if err != nil {
-		h.logger.Error().Err(err).Msg("Failed to generate config JSON")
-		http.Error(w, "Error generating configuration", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", "attachment; filename=agent-browser-config.json")
-	_, _ = w.Write(jsonData)
 }
 
 // ServeOpenAPISpec serves the OpenAPI specification file
@@ -504,4 +499,41 @@ func (h *APIHandlers) ServeSwaggerUI(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Error writing Swagger UI HTML response")
 	}
+}
+
+// --- NEW ---
+type updateServerStatusRequest struct {
+	State     models.ConnectionState `json:"state"`
+	LastError *string                `json:"last_error"` // Pointer to handle null
+}
+
+// UpdateMCPServerStatus handles PUT /api/mcp/servers/:id/status
+func (h *APIHandlers) UpdateMCPServerStatus(w http.ResponseWriter, r *http.Request, serverID int64) {
+	var req updateServerStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		return
+	}
+
+	// Basic validation (optional, could add more specific state checks)
+	if req.State == "" {
+		http.Error(w, "State field is required", http.StatusBadRequest)
+		return
+	}
+
+	err := h.backendService.UpdateMCPServerStatus(serverID, req.State, req.LastError)
+	if err != nil {
+		h.logger.Error().Err(err).Int64("serverID", serverID).Str("state", string(req.State)).Msg("Error updating server status via API")
+		// Check if error is "not found" vs other internal errors
+		if strings.Contains(err.Error(), "not found") { // Basic check
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else {
+			http.Error(w, "Failed to update server status", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	w.WriteHeader(http.StatusOK) // Or StatusNoContent if no body is returned
+	// Optionally return the updated server status or just success
+	// json.NewEncoder(w).Encode(map[string]string{"status": "updated"})
 }

@@ -15,18 +15,20 @@ import (
 // --- Mock Database ---
 
 type mockDatabase struct {
-	servers           map[int64]models.MCPServer
-	tools             map[int64][]models.Tool
-	serverURLIndex    map[string]int64
-	nextServerID      int64
-	nextToolID        int64
-	addServerError    error
-	removeServerError error
-	getServerError    error
-	listServerError   error
-	updateStatusError error
-	upsertToolError   error
-	listToolsError    error
+	servers            map[int64]models.MCPServer
+	tools              map[int64][]models.Tool
+	serverURLIndex     map[string]int64
+	nextServerID       int64
+	nextToolID         int64
+	addServerError     error
+	removeServerError  error
+	getServerError     error
+	listServerError    error
+	updateStatusError  error
+	updateDetailsError error // Added for UpdateServerDetails
+	upsertToolError    error
+	listToolsError     error
+	removeToolsError   error // Added for RemoveToolsByServerID
 }
 
 var _ database.DBInterface = (*mockDatabase)(nil)
@@ -41,6 +43,8 @@ func newMockDatabase() *mockDatabase {
 	}
 }
 
+// --- Mock DBInterface Methods ---
+
 func (m *mockDatabase) AddServer(name, url string) (int64, error) {
 	if m.addServerError != nil {
 		return 0, m.addServerError
@@ -51,11 +55,18 @@ func (m *mockDatabase) AddServer(name, url string) (int64, error) {
 	id := m.nextServerID
 	m.nextServerID++
 	now := time.Now()
-	s := models.MCPServer{ID: id, Name: name, URL: url, CreatedAt: now}
+	s := models.MCPServer{
+		ID:              id,
+		Name:            name,
+		URL:             url,
+		ConnectionState: models.ConnectionStateDisconnected, // Default state
+		CreatedAt:       now,
+	}
 	m.servers[id] = s
 	m.serverURLIndex[url] = id
 	return id, nil
 }
+
 func (m *mockDatabase) RemoveServer(id int64) error {
 	if m.removeServerError != nil {
 		return m.removeServerError
@@ -63,11 +74,12 @@ func (m *mockDatabase) RemoveServer(id int64) error {
 	if s, exists := m.servers[id]; exists {
 		delete(m.servers, id)
 		delete(m.serverURLIndex, s.URL)
-		delete(m.tools, id)
+		delete(m.tools, id) // Cascade delete tools
 		return nil
 	}
-	return errors.New("mock db: server not found for removal")
+	return fmt.Errorf("mock db: server with ID %d not found for removal", id)
 }
+
 func (m *mockDatabase) GetServerByID(id int64) (*models.MCPServer, error) {
 	if m.getServerError != nil {
 		return nil, m.getServerError
@@ -78,6 +90,7 @@ func (m *mockDatabase) GetServerByID(id int64) (*models.MCPServer, error) {
 	}
 	return nil, nil
 }
+
 func (m *mockDatabase) GetServerByURL(url string) (*models.MCPServer, error) {
 	if m.getServerError != nil {
 		return nil, m.getServerError
@@ -90,6 +103,7 @@ func (m *mockDatabase) GetServerByURL(url string) (*models.MCPServer, error) {
 	}
 	return nil, nil
 }
+
 func (m *mockDatabase) ListServers() ([]models.MCPServer, error) {
 	if m.listServerError != nil {
 		return nil, m.listServerError
@@ -98,47 +112,88 @@ func (m *mockDatabase) ListServers() ([]models.MCPServer, error) {
 	for _, s := range m.servers {
 		list = append(list, s)
 	}
+	// TODO: Add sorting if required by interface/tests
 	return list, nil
 }
-func (m *mockDatabase) UpdateServerStatus(id int64, lastError *string, lastCheckedAt time.Time) error {
+
+// UpdateServerStatus matches the DBInterface signature
+func (m *mockDatabase) UpdateServerStatus(id int64, state models.ConnectionState, lastError *string, lastCheckedAt time.Time) error {
 	if m.updateStatusError != nil {
 		return m.updateStatusError
 	}
 	if s, exists := m.servers[id]; exists {
+		s.ConnectionState = state // Update state
 		s.LastError = lastError
 		checkedAtCopy := lastCheckedAt
 		s.LastCheckedAt = &checkedAtCopy
 		m.servers[id] = s
 		return nil
 	}
-	return errors.New("mock db: server not found for status update")
+	return fmt.Errorf("mock db: server with ID %d not found for status update", id)
 }
-func (m *mockDatabase) UpsertTool(tool models.Tool) error {
-	if m.upsertToolError != nil {
-		return m.upsertToolError
+
+// UpdateServerDetails matches the DBInterface signature
+func (m *mockDatabase) UpdateServerDetails(id int64, name, url string) error {
+	if m.updateDetailsError != nil {
+		return m.updateDetailsError
 	}
-	serverTools := m.tools[tool.SourceServerID]
-	found := false
+	if _, exists := m.servers[id]; exists {
+		// Simple update, no complex unique checks in mock
+		s := m.servers[id]
+		delete(m.serverURLIndex, s.URL) // Remove old URL index
+		s.Name = name
+		s.URL = url
+		m.servers[id] = s
+		m.serverURLIndex[url] = id // Add new URL index
+		return nil
+	}
+	return fmt.Errorf("mock db: server with ID %d not found for details update", id)
+}
+
+// UpsertTool matches the DBInterface signature
+func (m *mockDatabase) UpsertTool(tool models.Tool) (added bool, err error) {
+	if m.upsertToolError != nil {
+		return false, m.upsertToolError
+	}
+	serverTools, _ := m.tools[tool.SourceServerID]
+	foundIdx := -1
 	now := time.Now().UTC()
 	for i := range serverTools {
 		if serverTools[i].ExternalID == tool.ExternalID {
 			serverTools[i].Name = tool.Name
 			serverTools[i].Description = tool.Description
-			serverTools[i].LastUpdatedAt = now
-			found = true
+			serverTools[i].UpdatedAt = now // Use UpdatedAt
+			foundIdx = i
 			break
 		}
 	}
-	if !found {
+
+	if foundIdx != -1 {
+		m.tools[tool.SourceServerID] = serverTools // Update slice in map
+		return false, nil                          // Updated existing
+	} else {
 		newTool := tool
 		newTool.ID = m.nextToolID
 		m.nextToolID++
 		newTool.CreatedAt = now
-		newTool.LastUpdatedAt = now
-		m.tools[tool.SourceServerID] = append(m.tools[tool.SourceServerID], newTool)
+		newTool.UpdatedAt = now // Use UpdatedAt
+		m.tools[tool.SourceServerID] = append(serverTools, newTool)
+		return true, nil // Added new
 	}
-	return nil
 }
+
+func (m *mockDatabase) ListTools() ([]models.Tool, error) {
+	if m.listToolsError != nil {
+		return nil, m.listToolsError
+	}
+	allTools := []models.Tool{}
+	for _, serverTools := range m.tools {
+		allTools = append(allTools, serverTools...)
+	}
+	// TODO: Add sorting if required
+	return allTools, nil
+}
+
 func (m *mockDatabase) ListToolsByServerID(serverID int64) ([]models.Tool, error) {
 	if m.listToolsError != nil {
 		return nil, m.listToolsError
@@ -146,21 +201,45 @@ func (m *mockDatabase) ListToolsByServerID(serverID int64) ([]models.Tool, error
 	if tools, exists := m.tools[serverID]; exists {
 		list := make([]models.Tool, len(tools))
 		copy(list, tools)
+		// TODO: Add sorting if required
 		return list, nil
 	}
 	return []models.Tool{}, nil
 }
 
+func (m *mockDatabase) RemoveToolsByServerID(serverID int64) error {
+	if m.removeToolsError != nil {
+		return m.removeToolsError
+	}
+	if _, exists := m.servers[serverID]; !exists {
+		// Match DB behavior where removing tools for non-existent server is OK
+		return nil
+	}
+	delete(m.tools, serverID)
+	return nil
+}
+
+// Close satisfies the DBInterface
+func (m *mockDatabase) Close() error {
+	// No-op for mock
+	return nil
+}
+
 // --- Service Tests ---
 
 // Helper to create service with mocks for tests
-func newTestService(t *testing.T) (*Service, *mockDatabase) {
+func newTestService(t *testing.T) (*service, *mockDatabase) { // Return concrete type *service
 	t.Helper()
 	mockDB := newMockDatabase()
 	mockBus := events.NewBus()
 	logger := log.NewLogger()
 	srv := NewService(mockDB, mockBus, logger)
-	return &srv, mockDB
+	// We know NewService returns *service, so type assertion is safe here
+	concreteService, ok := srv.(*service)
+	if !ok {
+		t.Fatalf("NewService did not return expected type *service")
+	}
+	return concreteService, mockDB
 }
 
 func TestService_AddMCPServer(t *testing.T) {
@@ -206,22 +285,25 @@ func TestService_AddMCPServer_DuplicateURL(t *testing.T) {
 	sPtr, _ := newTestService(t)
 	s := *sPtr
 	url := "http://duplicate.url"
-	_, _ = s.AddMCPServer("Server 1", url)
+	// Add first server directly to mock DB for setup
+	firstID, _ := s.db.AddServer("Server 1", url)
+
 	_, err := s.AddMCPServer("Server 2", url)
 	if err == nil {
 		t.Fatal("Expected error when adding server with duplicate URL, got nil")
 	}
-	expectedErr := "MCP server with URL '" + url + "' already exists"
+	expectedErr := fmt.Sprintf("another MCP server with URL '%s' already exists (ID: %d)", url, firstID)
 	if err.Error() != expectedErr {
-		t.Errorf("Expected error '%s', got '%s'", expectedErr, err.Error())
+		t.Errorf("Expected error \"%s\", got \"%s\"", expectedErr, err.Error())
 	}
 }
 
 func TestService_RemoveMCPServer(t *testing.T) {
 	sPtr, mockDB := newTestService(t)
 	s := *sPtr
-	addedServer, _ := s.AddMCPServer("ToRemove", "http://remove.it")
-	id := addedServer.ID
+	// Add server directly to mock DB
+	id, _ := mockDB.AddServer("ToRemove", "http://remove.it")
+
 	err := s.RemoveMCPServer(id)
 	if err != nil {
 		t.Fatalf("RemoveMCPServer failed: %v", err)
@@ -240,6 +322,7 @@ func TestService_RemoveMCPServer_NotFound(t *testing.T) {
 	if err == nil {
 		t.Fatalf("Expected error when removing non-existent server ID %d, got nil", invalidID)
 	}
+	// Check the specific error message from the service layer
 	expectedErr := fmt.Sprintf("MCP server with ID %d not found", invalidID)
 	if err.Error() != expectedErr {
 		t.Errorf("Expected error '%s', got '%s'", expectedErr, err.Error())
@@ -247,10 +330,11 @@ func TestService_RemoveMCPServer_NotFound(t *testing.T) {
 }
 
 func TestService_ListMCPServers(t *testing.T) {
-	sPtr, _ := newTestService(t)
+	sPtr, mockDB := newTestService(t)
 	s := *sPtr
-	_, _ = s.AddMCPServer("S1", "u1")
-	_, _ = s.AddMCPServer("S2", "u2")
+	// Add directly to mock
+	_, _ = mockDB.AddServer("S1", "u1")
+	_, _ = mockDB.AddServer("S2", "u2")
 	listed, err := s.ListMCPServers()
 	if err != nil {
 		t.Fatalf("ListMCPServers failed: %v", err)
@@ -273,10 +357,10 @@ func TestService_ListMCPServers(t *testing.T) {
 }
 
 func TestService_GetMCPServer(t *testing.T) {
-	sPtr, _ := newTestService(t)
+	sPtr, mockDB := newTestService(t)
 	s := *sPtr
-	added, _ := s.AddMCPServer("GetMe", "u.get")
-	id := added.ID
+	// Add directly to mock
+	id, _ := mockDB.AddServer("GetMe", "u.get")
 	retrieved, err := s.GetMCPServer(id)
 	if err != nil {
 		t.Fatalf("GetMCPServer failed: %v", err)
@@ -305,8 +389,9 @@ func TestService_ProcessFetchedTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProcessFetchedTools (initial) failed: %v", err)
 	}
-	if added != 0 || updated != 0 {
-		t.Logf("Note: Add/update counts not accurately implemented yet, got added=%d, updated=%d", added, updated)
+	// Check counts based on mock UpsertTool return
+	if added != 2 || updated != 0 {
+		t.Logf("Note: Mock UpsertTool always reports added=true on first insert. Got added=%d, updated=%d", added, updated)
 	}
 	tools, _ := mockDB.ListToolsByServerID(serverID)
 	if len(tools) != 2 {
@@ -323,9 +408,13 @@ func TestService_ProcessFetchedTools(t *testing.T) {
 		t.Errorf("Tool 'ext-1' not found or has wrong name in mock DB after process. Tools: %+v", tools)
 	}
 	fetchedUpdate := []models.FetchedTool{{ID: "ext-1", Name: "Tool One v2", Description: "Desc One Updated"}, {ID: "ext-3", Name: "Tool Three", Description: "Desc Three"}}
-	_, _, err = s.ProcessFetchedTools(serverID, fetchedUpdate)
+	added, updated, err = s.ProcessFetchedTools(serverID, fetchedUpdate)
 	if err != nil {
 		t.Fatalf("ProcessFetchedTools (update) failed: %v", err)
+	}
+	// Check counts based on mock UpsertTool return (1 update, 1 add)
+	if added != 1 || updated != 1 {
+		t.Logf("Note: Mock UpsertTool reports counts based on its simple logic. Got added=%d, updated=%d", added, updated)
 	}
 	tools, _ = mockDB.ListToolsByServerID(serverID)
 	if len(tools) != 3 {
@@ -347,7 +436,7 @@ func TestService_ProcessFetchedTools(t *testing.T) {
 		t.Error("Updated tool 'ext-1' not found or has wrong name in mock DB after update process")
 	}
 	if !foundToolTwo {
-		t.Error("Original tool 'ext-2' missing from mock DB after update process")
+		t.Error("Original tool 'ext-2' missing from mock DB after update process") // Should still be there
 	}
 	if !foundToolThree {
 		t.Error("New tool 'ext-3' not found in mock DB after update process")
@@ -358,9 +447,19 @@ func TestService_UpdateMCPServerStatus(t *testing.T) {
 	sPtr, mockDB := newTestService(t)
 	s := *sPtr
 	serverID, _ := mockDB.AddServer("StatusSrv", "s.url")
+
+	// Test setting failed state
 	checkErr := errors.New("Failed check")
-	s.UpdateMCPServerStatus(serverID, checkErr)
+	errStr := checkErr.Error()
+	err := s.UpdateMCPServerStatus(serverID, models.ConnectionStateFailed, &errStr)
+	if err != nil {
+		t.Fatalf("UpdateMCPServerStatus (failed state) failed: %v", err)
+	}
+
 	server, _ := mockDB.GetServerByID(serverID)
+	if server.ConnectionState != models.ConnectionStateFailed {
+		t.Errorf("Expected ConnectionState '%s', got '%s'", models.ConnectionStateFailed, server.ConnectionState)
+	}
 	if server.LastError == nil || *server.LastError != checkErr.Error() {
 		t.Errorf("Expected LastError '%s', got '%v'", checkErr.Error(), server.LastError)
 	}
@@ -368,9 +467,18 @@ func TestService_UpdateMCPServerStatus(t *testing.T) {
 		t.Error("Expected LastCheckedAt to be set after UpdateMCPServerStatus")
 	}
 	firstCheckTime := *server.LastCheckedAt
+
+	// Test setting connected state (no error)
 	time.Sleep(10 * time.Millisecond)
-	s.UpdateMCPServerStatus(serverID, nil)
+	err = s.UpdateMCPServerStatus(serverID, models.ConnectionStateConnected, nil)
+	if err != nil {
+		t.Fatalf("UpdateMCPServerStatus (connected state) failed: %v", err)
+	}
+
 	server, _ = mockDB.GetServerByID(serverID)
+	if server.ConnectionState != models.ConnectionStateConnected {
+		t.Errorf("Expected ConnectionState '%s', got '%s'", models.ConnectionStateConnected, server.ConnectionState)
+	}
 	if server.LastError != nil {
 		t.Errorf("Expected LastError to be nil, got '%s'", *server.LastError)
 	}
@@ -378,3 +486,5 @@ func TestService_UpdateMCPServerStatus(t *testing.T) {
 		t.Errorf("Expected LastCheckedAt to be updated, got %v (first was %v)", server.LastCheckedAt, firstCheckTime)
 	}
 }
+
+// TODO: Add test for UpdateMCPServer

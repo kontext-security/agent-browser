@@ -23,6 +23,7 @@ func NewUIHandler(logger log.Logger) http.Handler {
 	mux.HandleFunc("/", h.serveIndex)
 	mux.HandleFunc("/add", h.serveAddPage)
 	mux.HandleFunc("/success", h.serveSuccessPage)
+	mux.HandleFunc("/error", h.serveErrorPage)
 
 	return mux
 }
@@ -32,17 +33,17 @@ func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	err := templates.IndexPage(templates.IndexPageProps{
 		Servers: []domain.ServerItem{
 			{
-				ID: "1",
+				ID:   "1",
 				Name: "Server Alpha",
 				IP:   "192.168.1.10",
 			},
 			{
-				ID: "2",
+				ID:   "2",
 				Name: "Server Beta",
 				IP:   "192.168.1.11",
 			},
 			{
-				ID: "3",
+				ID:   "3",
 				Name: "Server Charlie",
 				IP:   "192.168.1.12",
 			},
@@ -80,6 +81,23 @@ func (h *UIHandler) serveSuccessPage(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		h.log.Error().Err(err).Msg("failed to render success page template")
+		http.Error(w, "failed to render page", http.StatusInternalServerError)
+	}
+}
+
+func (h *UIHandler) serveErrorPage(w http.ResponseWriter, r *http.Request) {
+	errorText := r.URL.Query().Get("error")
+
+	var text string
+
+	if errorText != "" {
+		text = fmt.Sprintf("Operation failed. Reason: '%s'", errorText)
+	}
+
+	err := templates.ErrorPage(templates.ErrorPageProps{Text: text}).Render(r.Context(), w)
+
+	if err != nil {
+		h.log.Error().Err(err).Msg("failed to render error page template")
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
 	}
 }

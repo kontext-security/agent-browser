@@ -28,14 +28,18 @@ css successGoBackLink() {
 	border-radius: 4px;
 }
 
+css successText() {
+	text-align: center;
+}
+
 templ SuccessPageComponent(props SuccessPageProps) {
 	<section class={ successContainer() } data-testid="success-page">
 		<h2>Success</h2>
 		<div>
 			if props.Text != "" {
-				<p>{ props.Text }</p>
+				<p class={ successText() }>{ props.Text }</p>
 			} else {
-				<p>Operation completed successfully!</p>
+				<p class={ successText() }>Operation completed successfully!</p>
 			}
 			@components.Link(components.LinkProps{Name: "Go back to home", Href: "/", Class: successGoBackLink()})
 		</div>

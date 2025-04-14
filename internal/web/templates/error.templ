@@ -1,0 +1,51 @@
+package templates
+
+import (
+	"github.com/co-browser/agent-browser/internal/web/templates/blocks"
+	"github.com/co-browser/agent-browser/internal/web/templates/components"
+)
+
+type ErrorPageProps struct {
+	Text string
+}
+
+css errorContainer() {
+	padding: 20px 16px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+}
+
+css errorGoBackLink() {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 40px;
+	background-color: #ff4d4d;
+	color: white;
+	border: none;
+	border-radius: 4px;
+}
+
+css errorText() {
+	text-align: center;
+}
+
+templ ErrorPageComponent(props ErrorPageProps) {
+	<section class={ errorContainer() } data-testid="error-page">
+		<h2>Error</h2>
+		<div>
+			if props.Text != "" {
+				<p class={ errorText() }>{ props.Text }</p>
+			} else {
+				<p class={ errorText() }>Operation failed!</p>
+			}
+			@components.Link(components.LinkProps{Name: "Go back to home", Href: "/", Class: errorGoBackLink()})
+		</div>
+	</section>
+}
+
+templ ErrorPage(props ErrorPageProps) {
+	@blocks.Main(ErrorPageComponent(props))
+}

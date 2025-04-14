@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/co-browser/agent-browser/internal/backend"
 	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
@@ -133,23 +132,6 @@ type MCPResult struct {
 	Server      *server.MCPServer
 	SSEServer   *server.SSEServer
 	ConnManager *ConnectionManager
-}
-
-// syncServersWithDB ensures all configured remote servers exist in the database
-func syncServersWithDB(ctx context.Context, logger log.Logger, backend backend.Service, config MCPServerConfig) error {
-	// First, get all existing servers from the database
-	existingServers, err := backend.ListMCPServers()
-	if err != nil {
-		return fmt.Errorf("failed to list existing servers: %w", err)
-	}
-
-	// Create a map of existing servers by URL for quick lookup
-	existingByURL := make(map[string]models.MCPServer)
-	for _, server := range existingServers {
-		existingByURL[server.URL] = server
-	}
-
-	return nil
 }
 
 // NewMCPComponents creates all MCP-related components

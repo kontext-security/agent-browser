@@ -53,14 +53,18 @@ func (s *service) AddMCPServer(name, url string) (*models.MCPServer, error) {
 	if name == "" || url == "" {
 		return nil, fmt.Errorf("server name and URL cannot be empty")
 	}
-	existing, err := s.db.GetServerByURL(url)
+
+	// Check if server with the same URL already exists
+	existingByURL, err := s.db.GetServerByURL(url)
 	if err != nil {
 		s.logger.Error().Err(err).Str("url", url).Msg("Error checking for existing server URL")
-		return nil, fmt.Errorf("failed to check for existing server: %w", err)
+		return nil, fmt.Errorf("failed to check for existing server URL: %w", err)
 	}
-	if existing != nil {
-		return nil, fmt.Errorf("MCP server with URL '%s' already exists", url)
+	if existingByURL != nil {
+		// Make error message match the test expectation
+		return nil, fmt.Errorf("another MCP server with URL '%s' already exists (ID: %d)", url, existingByURL.ID)
 	}
+
 	id, err := s.db.AddServer(name, url)
 	if err != nil {
 		s.logger.Error().Err(err).Str("name", name).Str("url", url).Msg("Error adding server to DB")

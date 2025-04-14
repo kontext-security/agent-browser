@@ -155,7 +155,7 @@ func (m *mockDatabase) UpsertTool(tool models.Tool) (added bool, err error) {
 	if m.upsertToolError != nil {
 		return false, m.upsertToolError
 	}
-	serverTools, _ := m.tools[tool.SourceServerID]
+	serverTools := m.tools[tool.SourceServerID]
 	foundIdx := -1
 	now := time.Now().UTC()
 	for i := range serverTools {

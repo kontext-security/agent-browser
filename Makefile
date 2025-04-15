@@ -31,7 +31,7 @@ build: generate
 	@mkdir -p $(OUTPUT_DIR) # Ensure output directory exists
 	@go build -o $(BINARY_PATH) $(CMD_PATH)
 
-run: build
+run: tidy fmt build
 	@echo "Running $(BINARY_NAME) from $(OUTPUT_DIR)/..."
 	@$(BINARY_PATH)
 

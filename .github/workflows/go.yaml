@@ -35,6 +35,7 @@ jobs:
         run: make tidy
 
       - name: Check formatting
+        if: ${{ !cancelled() }}  
         run: |
           make fmt
           FORMAT_DIFF=$(git diff)
@@ -46,9 +47,11 @@ jobs:
           fi
 
       - name: Lint code
+        if: ${{ !cancelled() }}  
         run: make lint
 
       - name: Run tests
+        if: ${{ !cancelled() }}
         run: make test
 
       - name: Build application

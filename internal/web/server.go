@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/co-browser/agent-browser/internal/log"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/fx"
 )
 
@@ -15,6 +16,8 @@ func NewMux(uiHandler http.Handler /* add apiHandler http.Handler later */) *htt
 	mux := http.NewServeMux()
 	// Define routes here
 	mux.Handle("/ui", uiHandler)
+	// Add metrics endpoint
+	mux.Handle("/metrics", promhttp.Handler())
 	// TODO: Add routes for API handlers
 	// mux.Handle("/api/", apiHandler)
 	return mux

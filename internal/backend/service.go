@@ -330,6 +330,14 @@ func (s *service) HandleToolsUpdated(event events.Event) {
 		Int("updated", updatedCount).
 		Msg("Finished processing ToolsUpdatedEvent")
 
+	// Publish event to signal completion of DB processing for this server's tools
+	if !hadError {
+		s.logger.Info().Int64("serverID", serverID).Str("url", toolsEvent.ServerURL).Msg("Publishing ToolsProcessedInDBEvent")
+		s.bus.Publish(events.NewToolsProcessedInDBEvent(serverID, toolsEvent.ServerURL))
+	} else {
+		s.logger.Warn().Int64("serverID", serverID).Msg("Skipping ToolsProcessedInDBEvent due to errors during tool upsert")
+	}
+
 	// TODO: Potentially publish another event like 'ToolsProcessed' if other components
 	// need to know the DB update is complete (e.g., to trigger MCP server tool refresh).
 }

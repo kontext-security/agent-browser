@@ -20,6 +20,8 @@ const (
 	ToolsUpdated EventType = "tools.updated"
 	// ServerStatusChanged indicates the connection status of a server has changed
 	ServerStatusChanged EventType = "server.status.changed"
+	// ToolsProcessedInDB indicates that the backend service has finished processing tools from an update event.
+	ToolsProcessedInDB EventType = "tools.processed.db"
 	// Add more event types as needed
 )
 
@@ -115,5 +117,24 @@ func NewServerStatusChangedEvent(serverID int64, serverURL string, newState mode
 		ServerURL: serverURL,
 		NewState:  newState,
 		LastError: lastError,
+	}
+}
+
+// --- NEW Event ---
+
+// ToolsProcessedInDBEvent is published by the BackendService after it finishes processing tools from a ToolsUpdatedEvent.
+// This signals the ConnectionManager that it's safe to update the internal MCP server's tool list.
+type ToolsProcessedInDBEvent struct {
+	baseEvent
+	ServerID  int64
+	ServerURL string // Include URL as ID might not be known to all potential future listeners
+}
+
+// NewToolsProcessedInDBEvent creates a new ToolsProcessedInDBEvent.
+func NewToolsProcessedInDBEvent(serverID int64, serverURL string) *ToolsProcessedInDBEvent {
+	return &ToolsProcessedInDBEvent{
+		baseEvent: newBaseEvent(ToolsProcessedInDB),
+		ServerID:  serverID,
+		ServerURL: serverURL,
 	}
 }

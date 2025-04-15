@@ -167,7 +167,6 @@ func (s *service) ProcessFetchedTools(serverID int64, fetchedTools []models.Fetc
 	}
 
 	s.logger.Info().Int("fetched", len(fetchedTools)).Int("added", addedCount).Int("updated", updatedCount).Int64("serverID", serverID).Msg("Processed fetched tools")
-	s.bus.Publish(events.NewToolsUpdatedEvent(serverID, len(fetchedTools))) // Existing event
 	return addedCount, updatedCount, nil
 }
 
@@ -180,9 +179,9 @@ func (s *service) UpdateMCPServerStatus(id int64, state models.ConnectionState, 
 		return fmt.Errorf("failed to update server status: %w", err)
 	}
 
-	// Publish the status change event
-	s.bus.Publish(events.NewServerStatusChangedEvent(id, state, errStr))
-	s.logger.Debug().Int64("id", id).Str("state", string(state)).Msg("Updated server status and published ServerStatusChangedEvent")
+	// Publish the status change event - REMOVED - ConnectionManager publishes this now.
+	// s.bus.Publish(events.NewServerStatusChangedEvent(id, state, errStr))
+	s.logger.Debug().Int64("id", id).Str("state", string(state)).Msg("Updated server status in DB (event published by ConnectionManager)")
 
 	// Fetching the updated server is no longer strictly necessary just for publishing the event
 	// updatedServer, getErr := s.db.GetServerByID(id)
@@ -228,4 +227,123 @@ func (s *service) UpdateMCPServer(id int64, name, url string) (*models.MCPServer
 	s.logger.Info().Int64("id", id).Str("newName", name).Str("newURL", url).Msg("Updated MCP Server Details")
 	// s.bus.Publish(events.NewServerUpdatedEvent(*updatedServer)) // TODO: Define and use a ServerUpdatedEvent
 	return updatedServer, nil
+}
+
+// --- Event Handlers ---
+
+// HandleServerStatusChanged processes ServerStatusChangedEvent received from the event bus.
+func (s *service) HandleServerStatusChanged(event events.Event) {
+	statusEvent, ok := event.(*events.ServerStatusChangedEvent)
+	if !ok {
+		s.logger.Error().Str("eventType", string(event.Type())).Msg("Received event of unexpected type in HandleServerStatusChanged")
+		return
+	}
+
+	// Need to find the server ID from the URL if ID is 0 (publisher might not know it)
+	serverID := statusEvent.ServerID
+	if serverID == 0 {
+		server, err := s.db.GetServerByURL(statusEvent.ServerURL)
+		if err != nil {
+			s.logger.Error().Err(err).Str("url", statusEvent.ServerURL).Msg("Error finding server by URL for status update event")
+			return
+		}
+		if server == nil {
+			s.logger.Warn().Str("url", statusEvent.ServerURL).Msg("Received status update event for unknown server URL")
+			return
+		}
+		serverID = server.ID
+		s.logger.Debug().Int64("serverID", serverID).Str("url", statusEvent.ServerURL).Msg("Mapped server URL to ID for status update event")
+	}
+
+	s.logger.Info().
+		Int64("serverID", serverID).
+		Str("url", statusEvent.ServerURL).
+		Str("newState", string(statusEvent.NewState)).
+		Msg("Handling ServerStatusChanged event")
+
+	// Call the existing DB update method
+	err := s.db.UpdateServerStatus(serverID, statusEvent.NewState, statusEvent.LastError, time.Now())
+	if err != nil {
+		s.logger.Error().Err(err).Int64("serverID", serverID).Msg("Failed to update DB from ServerStatusChangedEvent")
+		// Note: We don't re-publish the event here to avoid loops.
+	}
+}
+
+// HandleToolsUpdated processes ToolsUpdatedEvent received from the event bus.
+func (s *service) HandleToolsUpdated(event events.Event) {
+	toolsEvent, ok := event.(*events.ToolsUpdatedEvent)
+	if !ok {
+		s.logger.Error().Str("eventType", string(event.Type())).Msg("Received event of unexpected type in HandleToolsUpdated")
+		return
+	}
+
+	// Need to find the server ID from the URL if ID is 0
+	serverID := toolsEvent.ServerID
+	if serverID == 0 {
+		server, err := s.db.GetServerByURL(toolsEvent.ServerURL)
+		if err != nil {
+			s.logger.Error().Err(err).Str("url", toolsEvent.ServerURL).Msg("Error finding server by URL for tools update event")
+			return
+		}
+		if server == nil {
+			s.logger.Warn().Str("url", toolsEvent.ServerURL).Msg("Received tools update event for unknown server URL")
+			return
+		}
+		serverID = server.ID
+		s.logger.Debug().Int64("serverID", serverID).Str("url", toolsEvent.ServerURL).Msg("Mapped server URL to ID for tools update event")
+	}
+
+	s.logger.Info().
+		Int64("serverID", serverID).
+		Str("url", toolsEvent.ServerURL).
+		Int("toolCount", len(toolsEvent.Tools)).
+		Msg("Handling ToolsUpdated event")
+
+	// Process each tool using the DB upsert method
+	addedCount := 0
+	updatedCount := 0
+	hadError := false
+	for _, tool := range toolsEvent.Tools {
+		// Ensure the SourceServerID is set correctly, as the event might have had 0
+		tool.SourceServerID = serverID
+
+		wasAdded, upsertErr := s.db.UpsertTool(tool)
+		if upsertErr != nil {
+			s.logger.Error().Err(upsertErr).Str("externalID", tool.ExternalID).Int64("serverID", serverID).Msg("Error upserting tool from ToolsUpdatedEvent")
+			hadError = true
+			continue // Continue processing other tools
+		}
+		if wasAdded {
+			addedCount++
+		} else {
+			updatedCount++
+		}
+	}
+
+	if hadError {
+		s.logger.Warn().Int64("serverID", serverID).Msg("Encountered errors while processing tools from ToolsUpdatedEvent")
+	}
+
+	s.logger.Info().
+		Int64("serverID", serverID).
+		Int("added", addedCount).
+		Int("updated", updatedCount).
+		Msg("Finished processing ToolsUpdatedEvent")
+
+	// TODO: Potentially publish another event like 'ToolsProcessed' if other components
+	// need to know the DB update is complete (e.g., to trigger MCP server tool refresh).
+}
+
+// RegisterEventHandlers registers the necessary event handlers for the backend service.
+// It performs a type assertion to access the unexported handler methods.
+func RegisterEventHandlers(bus events.Bus, serviceInterface Service, logger log.Logger) {
+	serviceImpl, ok := serviceInterface.(*service) // Type assertion to concrete *service
+	if !ok {
+		logger.Fatal().Msg("Backend service provided to RegisterEventHandlers is not of expected type *service")
+		return // Or panic
+	}
+
+	logger.Info().Msg("Registering backend service event handlers...")
+	bus.Subscribe(events.ServerStatusChanged, serviceImpl.HandleServerStatusChanged)
+	bus.Subscribe(events.ToolsUpdated, serviceImpl.HandleToolsUpdated)
 }

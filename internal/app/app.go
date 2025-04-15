@@ -68,9 +68,23 @@ var BackendModule = fx.Module("backend",
 	fx.Provide(
 		// Provide the backend service implementation, satisfying the backend.Service interface.
 		func(db database.DBInterface, bus events.Bus, logger log.Logger) backend.Service {
+			// Just return the service instance created by NewService.
 			return backend.NewService(db, bus, logger)
 		},
+		/* // Remove previous attempts
+		func(lc fx.Lifecycle, db database.DBInterface, bus events.Bus, logger log.Logger) backend.Service {
+			// ... creation, assertion, hook registration ...
+			return serviceInterface
+		},
+		*/
 	),
+	// Invoke the dedicated registration function from the backend package.
+	fx.Invoke(backend.RegisterEventHandlers),
+	/* // Remove previous attempts
+	fx.Invoke(func(bus events.Bus, serviceImpl *backend.service, logger log.Logger) { // Request concrete type
+		// ... subscription ...
+	}),
+	*/
 )
 
 // MCPClientModule provides the components responsible for connecting *to* remote MCP servers.
@@ -91,6 +105,8 @@ var MCPClientModule = fx.Module("mcp_client",
 	),
 	// Register lifecycle hooks for starting/stopping the MCP ConnectionManager
 	fx.Invoke(mcp.RegisterMCPServerHooks),
+	// Register event subscribers for the ConnectionManager
+	fx.Invoke(mcp.RegisterEventSubscribers),
 )
 
 // WebModule provides the HTTP server, API handlers, and UI handlers (if any).
@@ -116,24 +132,24 @@ var WebModule = fx.Module("web",
 	fx.Invoke(web.RegisterWebServerHooks),
 )
 
-// InitModule performs initial setup tasks, like seeding the database with default servers.
-// It runs once during application startup if needed.
+// InitModule performs initial setup tasks, like seeding the database with default servers
+// and triggering connections for existing servers.
 var InitModule = fx.Module("init",
-	fx.Invoke(func(bs backend.Service, logger log.Logger) {
+	// Use fx.Invoke to run initialization logic after dependencies are ready.
+	fx.Invoke(func(bs backend.Service, bus events.Bus, logger log.Logger) {
+		logger.Info().Msg("Running initialization logic...")
 		// Check if any servers already exist in the database.
 		servers, err := bs.ListMCPServers()
 		if err != nil {
-			logger.Error().Err(err).Msg("Failed to check existing servers during initialization")
-			// Decide if this should be fatal. For now, we continue, but defaults won't be added.
+			logger.Error().Err(err).Msg("Failed to list existing servers during initialization")
+			// Decide if this should be fatal. For now, we continue.
 			return
 		}
 
-		// Only add default servers if the database is empty.
+		// Add default servers ONLY if the database is empty.
 		if len(servers) == 0 {
 			logger.Info().Msg("No MCP servers found in the database. Adding default servers...")
-
 			// Define the default servers to add.
-			// TODO: Consider moving these defaults to configuration.
 			defaultServers := []struct {
 				name        string
 				url         string
@@ -141,32 +157,36 @@ var InitModule = fx.Module("init",
 			}{
 				{
 					name:        "Local Test Server",
-					url:         "http://0.0.0.0:8001/sse", // Assumes local test server runs on 8001
+					url:         "http://0.0.0.0:8001/sse",
 					description: "Local MCP test server",
 				},
 			}
 
 			// Add each default server via the backend service.
 			for _, server := range defaultServers {
-				_, err := bs.AddMCPServer(server.name, server.url) // Description is not stored via AddMCPServer currently
+				// AddMCPServer already publishes ServerAddedEvent, so we don't need to do it manually here.
+				_, err := bs.AddMCPServer(server.name, server.url)
 				if err != nil {
-					// Log error but continue trying to add others.
 					logger.Error().
 						Err(err).
 						Str("name", server.name).
 						Str("url", server.url).
-						// Str("description", server.description). // Not used by AddMCPServer
 						Msg("Failed to add default server")
-					continue // Skip logging success for this server
+					continue
 				}
 				logger.Info().
 					Str("name", server.name).
 					Str("url", server.url).
-					// Str("description", server.description). // Not stored
-					Msg("Added default server")
+					Msg("Added default server (will trigger ServerAddedEvent)")
 			}
 		} else {
-			logger.Info().Int("count", len(servers)).Msg("Servers already exist, skipping default server initialization")
+			// If servers already exist, publish ServerAddedEvent for each one
+			// to trigger the ConnectionManager.
+			logger.Info().Int("count", len(servers)).Msg("Existing servers found. Publishing ServerAddedEvent for each...")
+			for _, server := range servers {
+				logger.Debug().Int64("id", server.ID).Str("url", server.URL).Msg("Publishing ServerAddedEvent for existing server")
+				bus.Publish(events.NewServerAddedEvent(server))
+			}
 		}
 	}),
 )

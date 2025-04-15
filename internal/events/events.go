@@ -81,17 +81,19 @@ func NewServerRemovedEvent(serverID int64, serverURL string) *ServerRemovedEvent
 type ToolsUpdatedEvent struct {
 	baseEvent
 	ServerID     int64
-	FetchedCount int // How many tools were in the fetched list (can be 0)
-	// TODO: Optionally include added/updated counts if ProcessFetchedTools can return them
-	// TODO: Optionally include list of changed tool IDs/names?
+	ServerURL    string
+	FetchedCount int
+	Tools        []models.Tool
 }
 
 // NewToolsUpdatedEvent creates a new event for when tools are updated for a server
-func NewToolsUpdatedEvent(serverID int64, fetchedCount int) *ToolsUpdatedEvent {
+func NewToolsUpdatedEvent(serverID int64, serverURL string, tools []models.Tool) *ToolsUpdatedEvent {
 	return &ToolsUpdatedEvent{
 		baseEvent:    newBaseEvent(ToolsUpdated),
 		ServerID:     serverID,
-		FetchedCount: fetchedCount,
+		ServerURL:    serverURL,
+		FetchedCount: len(tools),
+		Tools:        tools,
 	}
 }
 
@@ -100,15 +102,17 @@ func NewToolsUpdatedEvent(serverID int64, fetchedCount int) *ToolsUpdatedEvent {
 type ServerStatusChangedEvent struct {
 	baseEvent
 	ServerID  int64
-	NewState  models.ConnectionState // The new state (connected, disconnected, failed)
-	LastError *string                // Optional error message if state is 'failed'
+	ServerURL string
+	NewState  models.ConnectionState
+	LastError *string
 }
 
 // NewServerStatusChangedEvent creates a new event for server status changes.
-func NewServerStatusChangedEvent(serverID int64, newState models.ConnectionState, lastError *string) *ServerStatusChangedEvent {
+func NewServerStatusChangedEvent(serverID int64, serverURL string, newState models.ConnectionState, lastError *string) *ServerStatusChangedEvent {
 	return &ServerStatusChangedEvent{
 		baseEvent: newBaseEvent(ServerStatusChanged),
 		ServerID:  serverID,
+		ServerURL: serverURL,
 		NewState:  newState,
 		LastError: lastError,
 	}

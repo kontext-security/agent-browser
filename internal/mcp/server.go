@@ -402,62 +402,6 @@ func connectToRemoteServer(ctx context.Context, logger log.Logger, remote Remote
 	return newConn, nil
 }
 
-// findRemoteServerForTool finds the remote server config for a tool
-func findRemoteServerForTool(toolName string, servers []models.MCPServer) (*RemoteMCPServer, *MCPConnection) {
-	connectionsMutex.RLock()
-	defer connectionsMutex.RUnlock()
-
-	for _, server := range servers {
-		if conn, exists := remoteConnections[server.URL]; exists {
-			for _, tool := range conn.getTools() {
-				if tool.Name == toolName {
-					remote := RemoteMCPServer{
-						URL:  server.URL,
-						Name: server.Name,
-					}
-					return &remote, conn
-				}
-			}
-		}
-	}
-	return nil, nil
-}
-
-// aggregateRemoteTools connects to remote servers and collects their tools
-func aggregateRemoteTools(ctx context.Context, logger log.Logger /*, apiClient *webclient.Client*/) ([]*mcp.Tool, error) {
-	logger.Warn().Msg("aggregateRemoteTools is disabled due to apiClient removal.")
-	return nil, nil // Return empty list
-	/*
-		var tools []*mcp.Tool
-
-		// Get servers from API
-		servers, err := apiClient.ListMCPServers(ctx) // This is the dependency
-		if err != nil {
-			return nil, fmt.Errorf("failed to list servers: %w", err)
-		}
-
-		// Connect to each server and collect tools
-		for _, server := range servers {
-			conn, err := connectToRemoteServer(ctx, logger, RemoteMCPServer{
-				URL:  server.URL,
-				Name: server.Name,
-			})
-			if err != nil {
-				logger.Error().Err(err).Str("url", server.URL).Msg("Failed to connect to remote server")
-				continue
-			}
-
-			// Get tools from this server
-			serverTools := conn.getTools()
-			for i := range serverTools {
-				tools = append(tools, &serverTools[i])
-			}
-		}
-
-		return tools, nil
-	*/
-}
-
 // Start begins managing connections and health checks
 func (cm *ConnectionManager) Start() {
 	cm.mu.Lock()

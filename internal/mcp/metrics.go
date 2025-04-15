@@ -24,20 +24,26 @@ var (
 		Buckets: prometheus.DefBuckets,
 	}, []string{"operation"})
 
+	/* // Remove unused metric
 	mcpToolSyncErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "mcp_tool_sync_errors_total",
 		Help: "Total number of tool synchronization errors",
 	}, []string{"operation"})
+	*/
 
-	// API metrics
+	// API metrics - Removed as API client interaction from ConnManager is gone
+	/* // Remove unused metric
 	mcpAPILatency = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcp_api_latency_seconds",
 		Help:    "Latency of API operations",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"operation"})
+	*/
 
+	/* // Remove unused metric
 	mcpAPIErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "mcp_api_errors_total",
 		Help: "Total number of API operation errors",
 	}, []string{"operation"})
+	*/
 )

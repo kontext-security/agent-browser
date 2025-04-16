@@ -11,6 +11,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/backend"
 	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/log"
+	"github.com/co-browser/agent-browser/internal/web/templates"
 	// "github.com/gorilla/mux" // Example: Assuming a router like gorilla/mux for path params
 )
 
@@ -42,6 +43,9 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	mux.HandleFunc("POST /api/mcp/servers", h.AddMCPServer)
 	mux.HandleFunc("GET /api/mcp/servers", h.ListMCPServers)
 
+	// Add route for the list body fragment
+	mux.HandleFunc("GET /api/mcp/servers/list-fragment", h.ListMCPServersFragment)
+
 	// Server-specific endpoints (using path parameters)
 	// For GET requests on server details, tools
 	mux.HandleFunc("GET /api/mcp/servers/", h.routeServerGetRequests)
@@ -64,8 +68,8 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	mux.HandleFunc("GET /api/docs", h.ServeSwaggerUI)
 	mux.HandleFunc("GET /api/docs/", h.ServeSwaggerUI)
 
-	// Root handler
-	mux.HandleFunc("/", h.rootHandler)
+	// Root handler - REMOVED to avoid conflict with redirect in app.go
+	// mux.HandleFunc("/", h.rootHandler)
 }
 
 // HealthCheck handles GET /api/health
@@ -233,7 +237,7 @@ func (h *APIHandlers) AddMCPServer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ListMCPServers handles GET /api/mcp/servers
+// ListMCPServers handles GET /api/mcp/servers - Returns full JSON
 func (h *APIHandlers) ListMCPServers(w http.ResponseWriter, _ *http.Request) {
 	servers, err := h.backendService.ListMCPServers()
 	if err != nil {
@@ -245,7 +249,31 @@ func (h *APIHandlers) ListMCPServers(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(servers); err != nil {
 		h.logger.Error().Err(err).Msg("Error encoding server list response")
-		// Header already sent
+	}
+}
+
+// ListMCPServersFragment handles GET /api/mcp/servers/list-fragment - Returns HTML fragment
+func (h *APIHandlers) ListMCPServersFragment(w http.ResponseWriter, r *http.Request) {
+	servers, err := h.backendService.ListMCPServers()
+	if err != nil {
+		h.logger.Error().Err(err).Msg("Error listing MCP servers for fragment")
+		// Optionally render an error message within the fragment
+		// w.WriteHeader(http.StatusInternalServerError)
+		// templates.ServerErrorFragment("Failed to load servers").Render(r.Context(), w)
+		// For now, return empty list on error
+		servers = []models.MCPServer{}
+	}
+
+	// Set content type to HTML
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+	// Render only the body component
+	component := templates.ServerListBodyComponent(servers)
+	err = component.Render(r.Context(), w)
+	if err != nil {
+		h.logger.Error().Err(err).Msg("Error rendering server list fragment")
+		// Don't write header again if Render already wrote partial content
+		// http.Error(w, "Failed to render server list fragment", http.StatusInternalServerError)
 	}
 }
 

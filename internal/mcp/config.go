@@ -13,6 +13,7 @@ type RemoteMCPServer struct {
 	URL         string `json:"url"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	ID          int64  `json:"-"` // Add ID field, exclude from JSON config if needed
 }
 
 // MCPServerConfig holds the configuration for the MCP server

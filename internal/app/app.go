@@ -15,6 +15,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/web/handlers"
 
 	"go.uber.org/fx"
+	// "go.uber.org/fx/fxevent" // Removed import for optional logger
 )
 
 // --- Core Application Modules ---
@@ -24,6 +25,10 @@ var LogModule = fx.Module("logger",
 	fx.Provide(
 		log.NewLogger,
 	),
+	// Removed optional Fx event logger setup
+	// fx.WithLogger(func(logger log.Logger) fxevent.Logger {
+	// 	return &log.FxEventLogger{Logger: logger}
+	// }),
 )
 
 // DatabaseModule provides the database dependency and manages its lifecycle.
@@ -109,27 +114,58 @@ var MCPClientModule = fx.Module("mcp_client",
 	fx.Invoke(mcp.RegisterEventSubscribers),
 )
 
-// WebModule provides the HTTP server, API handlers, and UI handlers (if any).
-// It serves the API used internally by the MCPClient and potentially by external UIs.
+// WebModule provides the HTTP server, API handlers, UI handlers, and SSE handler.
 var WebModule = fx.Module("web",
 	fx.Provide(
-		// Provide UI handler (if applicable)
+		// Provide UI handler (depends on Logger, BackendService)
 		handlers.NewUIHandler,
-		// Provide API handlers
+		// Provide API handlers (depends on BackendService, Logger)
 		func(bs backend.Service, logger log.Logger) *handlers.APIHandlers {
 			return handlers.NewAPIHandlers(bs, logger)
 		},
+		// Provide SSE handler (depends on Logger, EventBus, BackendService)
+		// Note: Fx automatically provides context.Background() if context.Context is needed.
+		func(lc fx.Lifecycle, logger log.Logger, bus events.Bus, bs backend.Service) *handlers.SSEHandler {
+			// Create handler with background context
+			// The handler manages its own internal context cancellation via Stop().
+			sseHandler := handlers.NewSSEHandler(context.Background(), logger, bus, bs)
+			// Register Stop hook
+			lc.Append(fx.Hook{
+				OnStop: func(_ context.Context) error {
+					logger.Info().Msg("Stopping SSE handler...")
+					sseHandler.Stop()
+					return nil
+				},
+			})
+			return sseHandler
+		},
 		// Provide the HTTP request router (ServeMux)
-		web.NewMux,
-		// Provide the HTTP server itself
+		// Pass apiHandler and uiHandler explicitly if NewMux requires them.
+		// Assuming NewMux takes no arguments for now as per web/server.go structure.
+		// We register handlers via fx.Invoke later.
+		func() *http.ServeMux {
+			return http.NewServeMux()
+		},
+		// Provide the HTTP server itself (depends on ServeMux)
 		web.NewServer,
 	),
-	// Register API handler routes with the router
-	fx.Invoke(func(router *http.ServeMux, apiHandlers *handlers.APIHandlers) {
-		apiHandlers.RegisterRoutes(router)
+	// Register handlers with the router
+	fx.Invoke(func(mux *http.ServeMux, apiHandlers *handlers.APIHandlers, uiHandler http.Handler, sseHandler *handlers.SSEHandler) {
+		// API Routes (includes Swagger/OpenAPI docs)
+		apiHandlers.RegisterRoutes(mux)
+		// UI Route
+		mux.Handle("/ui/", http.StripPrefix("/ui/", uiHandler))                    // Serve UI under /ui/
+		mux.Handle("/", http.RedirectHandler("/ui/", http.StatusMovedPermanently)) // Redirect root to UI
+		// SSE Route
+		mux.HandleFunc("/api/events", sseHandler.ServeHTTP)
+		// Metrics Route (already in api.go RegisterRoutes? If not, add here)
+		// mux.Handle("/metrics", promhttp.Handler())
 	}),
 	// Register web server lifecycle hooks for starting/stopping the server
 	fx.Invoke(web.RegisterWebServerHooks),
+	// Invoke the SSE handler's event listener setup explicitly if needed,
+	// but NewSSEHandler already starts the listener goroutine.
+	// fx.Invoke(func(sse *handlers.SSEHandler) { /* SSE Listener already started in New */ }),
 )
 
 // InitModule performs initial setup tasks, like seeding the database with default servers

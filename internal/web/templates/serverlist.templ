@@ -1,0 +1,95 @@
+package templates
+
+import (
+	"fmt"
+	"github.com/co-browser/agent-browser/internal/backend/models"
+	// "github.com/a-h/templ" // Removed this import - templ functions are implicitly available
+)
+
+// formatOptionalError is a helper function needed by the components below.
+// It needs to be defined in a standard Go file within the same package
+// or copied here if not already accessible.
+// Assuming it exists elsewhere in the 'templates' package or is added:
+/*
+func formatOptionalError(err *string) string {
+	if err != nil {
+		return *err
+	}
+	return ""
+}
+*/
+
+// --- Server List Component ---
+templ ServerListComponent(servers []models.MCPServer) {
+	<div id="server-list-container" class="overflow-x-auto mt-6 mb-6">
+		<h2 class="text-xl font-semibold mb-2">MCP Servers</h2>
+		<table class="table table-zebra w-full shadow-md">
+			<thead class="bg-base-200">
+				<tr>
+					<th>Name</th>
+					<th>URL</th>
+					<th>Status</th>
+					<th>Last Error</th>
+					<th>Actions</th>
+				</tr>
+			</thead>
+			<tbody
+				id="server-list-body"
+				hx-trigger="sse:refresh-list"
+				hx-get="/api/mcp/servers/list-fragment"
+				hx-swap="innerHTML"
+				hx-indicator="#list-loading-indicator"
+			>
+				<span id="list-loading-indicator" class="htmx-indicator">Loading...</span>
+				@ServerListBodyComponent(servers)
+			</tbody>
+		</table>
+	</div>
+}
+
+// --- Server Row Component ---
+templ ServerRowComponent(server models.MCPServer) {
+	<tr id={ fmt.Sprintf("server-row-%d", server.ID) }>
+		<td>{ server.Name }</td>
+		<td><a href={ templ.URL(server.URL) } target="_blank" class="link link-hover text-blue-500">{ server.URL }</a></td>
+		<td>
+			<span class="indicator" id={ fmt.Sprintf("server-status-%d", server.ID) }>
+				switch server.ConnectionState {
+					case models.ConnectionStateConnected:
+						<span class="badge badge-success">{ string(server.ConnectionState) }</span>
+					case models.ConnectionStateConnecting:
+						<span class="badge badge-info">{ string(server.ConnectionState) }</span>
+					case models.ConnectionStateFailed:
+						<span class="badge badge-error">{ string(server.ConnectionState) }</span>
+					case models.ConnectionStateDisconnected:
+						<span class="badge badge-ghost">{ string(server.ConnectionState) }</span>
+					default:
+						<span class="badge">{ string(server.ConnectionState) }</span>
+				}
+			</span>
+		</td>
+		<td class="max-w-xs truncate text-error tooltip tooltip-bottom" data-tip={ formatOptionalError(server.LastError) } id={ fmt.Sprintf("server-error-%d", server.ID) }>{ formatOptionalError(server.LastError) }</td>
+		<td>
+			<button
+				class="btn btn-error btn-outline btn-sm"
+				hx-delete={ fmt.Sprintf("/api/mcp/servers/%d", server.ID) }
+				hx-target="#server-list-body"
+				hx-swap="innerHTML"
+				hx-confirm={ fmt.Sprintf("Are you sure you want to remove server '%s'?", server.Name) }
+				hx-indicator={ fmt.Sprintf("#remove-indicator-%d", server.ID) }
+			>
+				Remove <span id={ fmt.Sprintf("remove-indicator-%d", server.ID) } class="loading loading-spinner loading-xs htmx-indicator"></span>
+			</button>
+		</td>
+	</tr>
+}
+
+// --- Server List Body Component ---
+templ ServerListBodyComponent(servers []models.MCPServer) {
+	if len(servers) == 0 {
+		<tr><td colspan="5" class="text-center italic py-4">No servers configured. Add one below.</td></tr>
+	}
+	for _, server := range servers {
+		@ServerRowComponent(server)
+	}
+}

@@ -21,6 +21,9 @@
 # Environment variables
 .env
 
+#semantic-release to goreleaser 
+.releaserc.json
+
 # IDEs and editors
 .vscode/
 .idea/

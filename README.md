@@ -69,26 +69,17 @@ This project uses Go modules and follows a standard Go project layout:
 
 2. **Access the UI (Placeholder):** Open your browser to `http://localhost:8080/ui`.
 
+## API Documentation
+
+The backend server exposes a REST API for managing resources. When the server is running, you can access the documentation via:
+
+*   **Interactive Documentation (Swagger UI):** `http://localhost:8080/api/docs`
+*   **Raw OpenAPI Specification:** `http://localhost:8080/api/docs/openapi.yaml`
+
+See [API.md](API.md) for additional details, such as importing the specification into tools like Postman.
+
 ## Development
 
 ### Common Makefile Targets
 
-* `make setup`: Runs `scripts/setup.sh` to install/update necessary development tools (`templ`, `golangci-lint`) and check `PATH`.
-* `make build`: Compile the application binary into `out/agent-browser`.
-* `make run`: Build and run the application.
-* `make generate`: Generate Go code from `.templ` files.
-* `make test`: Run Go tests.
-* `make fmt`: Format Go code (`gofmt`) and `.templ` files (`templ fmt`).
-* `make tidy`: Tidy `go.mod` and `go.sum` files.
-* `make lint`: Run the Go linter (`golangci-lint`).
-* `make help`: Show all available targets.
-
-## Continuous Integration
-
-This project uses GitHub Actions for Continuous Integration (CI) and release automation. The workflows are defined in the `.github/workflows/` directory.
-
-*   **Go CI (`go.yaml`):** This workflow runs on pushes and pull requests to the `main` branch. It checks out the code, sets up Go, runs `make setup`, `make tidy`, formatting checks (`make fmt`), linting (`make lint`), tests (`make test`) and builds the project (`make build`) to ensure Go code quality and stability.
-
-*   **MegaLinter (`mega-linter.yaml`):** This workflow runs on pushes and pull requests to the `main` branch. It utilizes [MegaLinter](https://megalinter.io/) to analyze the entire codebase using a wide range of linters for various languages and formats (including Go, YAML, Markdown, Shell scripts, etc.). This helps maintain consistent coding standards and identify potential issues across the whole project. Reports are uploaded as artifacts.
-
-*   **Release (`release.yaml`):** This workflow runs only on pushes to the `main` branch. It uses [semantic-release](https://github.com/semantic-release/semantic-release) to automate version management and package publishing. Based on conventional commit messages, it determines the next version number, generates release notes, and creates a Git tag and GitHub release.
+* `

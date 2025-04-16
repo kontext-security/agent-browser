@@ -22,6 +22,8 @@ const (
 	ServerStatusChanged EventType = "server.status.changed"
 	// ToolsProcessedInDB indicates that the backend service has finished processing tools from an update event.
 	ToolsProcessedInDB EventType = "tools.processed.db"
+	// LocalToolsRefreshed indicates the agent's own exposed toolset was potentially updated.
+	LocalToolsRefreshed EventType = "local.tools.refreshed"
 	// Add more event types as needed
 )
 
@@ -136,5 +138,19 @@ func NewToolsProcessedInDBEvent(serverID int64, serverURL string) *ToolsProcesse
 		baseEvent: newBaseEvent(ToolsProcessedInDB),
 		ServerID:  serverID,
 		ServerURL: serverURL,
+	}
+}
+
+// LocalToolsRefreshedEvent is published by the ConnectionManager after refreshMCPServerTools completes.
+// It signals that the list of tools exposed by this agent's MCP server may have changed.
+type LocalToolsRefreshedEvent struct {
+	baseEvent
+	// Add fields if needed later, e.g., count of tools.
+}
+
+// NewLocalToolsRefreshedEvent creates a new LocalToolsRefreshedEvent.
+func NewLocalToolsRefreshedEvent() *LocalToolsRefreshedEvent {
+	return &LocalToolsRefreshedEvent{
+		baseEvent: newBaseEvent(LocalToolsRefreshed),
 	}
 }

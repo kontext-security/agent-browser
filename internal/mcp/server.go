@@ -985,6 +985,10 @@ func (cm *ConnectionManager) handleToolsProcessed(event events.Event) {
 	cm.mu.Lock()
 	cm.refreshMCPServerTools()
 	cm.mu.Unlock()
+
+	// Publish event to signal that local tools might have changed
+	cm.logger.Info().Msg("Publishing LocalToolsRefreshedEvent after MCP server tool refresh.")
+	cm.eventBus.Publish(events.NewLocalToolsRefreshedEvent())
 }
 
 // refreshMCPServerTools rebuilds the runtime tool state.

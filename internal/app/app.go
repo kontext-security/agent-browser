@@ -7,6 +7,7 @@ import (
 
 	"github.com/co-browser/agent-browser/internal/backend"
 	"github.com/co-browser/agent-browser/internal/backend/database"
+	"github.com/co-browser/agent-browser/internal/cursor"
 	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
 	"github.com/co-browser/agent-browser/internal/mcp"
@@ -168,12 +169,24 @@ var WebModule = fx.Module("web",
 	// fx.Invoke(func(sse *handlers.SSEHandler) { /* SSE Listener already started in New */ }),
 )
 
+// CursorModule manages interaction with the ~/.cursor/mcp.json file.
+var CursorModule = fx.Module("cursor",
+	fx.Provide(cursor.NewCursorConfigManager),
+	fx.Invoke(cursor.RegisterEventHandlers),
+)
+
 // InitModule performs initial setup tasks, like seeding the database with default servers
 // and triggering connections for existing servers.
 var InitModule = fx.Module("init",
 	// Use fx.Invoke to run initialization logic after dependencies are ready.
-	fx.Invoke(func(bs backend.Service, bus events.Bus, logger log.Logger) {
-		logger.Info().Msg("Running initialization logic...")
+	fx.Invoke(func(bs backend.Service, bus events.Bus, logger log.Logger, cursorManager *cursor.CursorConfigManager) {
+		// Ensure Agent Browser entry is present in Cursor config on startup
+		if err := cursorManager.EnsureAgentEntry(); err != nil {
+			logger.Error().Err(err).Msg("Failed to ensure Agent Browser entry in Cursor config")
+			// Log error but don't block startup
+		}
+
+		logger.Info().Msg("Running initialization logic for MCP servers...")
 		// Check if any servers already exist in the database.
 		servers, err := bs.ListMCPServers()
 		if err != nil {
@@ -244,6 +257,9 @@ var CoreModules = fx.Options(
 	// Interface Layers & Clients
 	WebModule,       // Provides the API/UI server (depends on Backend)
 	MCPClientModule, // Connects *out* to other MCPs (depends on Backend, WebClient, Log, Config)
+
+	// Cursor Integration
+	CursorModule, // Manages ~/.cursor/mcp.json
 
 	// Initialization Logic (runs after dependencies are ready)
 	InitModule,

@@ -50,7 +50,7 @@
 
         - name: Install semantic-release
           run: |
-            npm install --global semantic-release @semantic-release/commit-analyzer @semantic-release/release-notes-generator @semantic-release/github @semantic-release/exec
+            npm install --global semantic-release conventional-changelog-conventionalcommits @semantic-release/commit-analyzer @semantic-release/release-notes-generator @semantic-release/github @semantic-release/exec
 
         - name: Configure semantic-release
           run: |

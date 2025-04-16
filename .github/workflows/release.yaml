@@ -1,30 +1,59 @@
 ---
-name: Tag and Release
+  name: Tag and Release
 
-on:
-  push:
-    branches:
-      - main
+  on:
+    push:
+      branches:
+        - main
 
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  permissions:
+    contents: write
+    issues: write
+    pull-requests: write
 
-jobs:
-  release:
-    runs-on: ubuntu-latest
+  jobs:
+    release:
+      runs-on: ubuntu-latest
+      container:
+        image: ghcr.io/goreleaser/goreleaser-cross:v1.24.1
+      steps:
+        - name: Act Workaround # https://github.com/nektos/act/issues/973
+          if: ${{ env.ACT }}
+          run: curl -fsSL https://deb.nodesource.com/setup_22.x | bash && apt install -y nodejs
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        - name: Checkout code
+          uses: actions/checkout@v4
+          with:
+            fetch-depth: 0
+        - name: Set up Go
+          uses: actions/setup-go@v5
+          with:
+              go-version: '1.24'
+        - name: Generate templ code
+          uses: capthiron/templ-generator-action@v1
+          with:
+           setup-go: "false"
+           commit: "false"
 
-      - name: Use Node.js
-        uses: actions/setup-node@v4
+        - name: Check GoReleaser configuration
+          run: |
+            goreleaser check
 
-      - name: Run semantic-release
-        env:
-          GITHUB_TOKEN: ${{ secrets.SEMANTIC_RELEASE }}
-        run: npx semantic-release --branches main --plugins "@semantic-release/commit-analyzer,@semantic-release/release-notes-generator,@semantic-release/github"
+        - name: Set up Node.js
+          uses: actions/setup-node@v4
+          with:
+              node-version: 'lts/*'
+
+        - name: Install semantic-release
+          run: |
+            npm install --global semantic-release @semantic-release/commit-analyzer @semantic-release/release-notes-generator @semantic-release/github @semantic-release/exec
+
+        - name: Configure semantic-release
+          run: |
+            echo '{"preset":"conventionalcommits","plugins":[["@semantic-release/commit-analyzer"],["@semantic-release/release-notes-generator"],["@semantic-release/github"],["@semantic-release/exec",{"publishCmd":"echo \"${nextRelease.notes}\" > /tmp/release-notes.md && goreleaser release --release-notes /tmp/release-notes.md --clean"}]]}' > .releaserc.json
+
+        - name: Run semantic-release
+          env:
+            GITHUB_TOKEN: ${{ secrets.SEMANTIC_RELEASE }}
+          run: |
+            semantic-release

@@ -1,0 +1,184 @@
+project_name: agent-browser
+version: 2
+release:
+  prerelease: auto
+env:
+  - CGO_ENABLED=1
+builds:
+  - id: agent-browser-darwin-amd64
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - amd64
+    goos:
+      - darwin
+    env:
+      - CC=o64-clang
+      - CXX=o64-clang++
+    flags:
+      - -trimpath
+
+  - id: agent-browser-darwin-arm64
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - arm64
+    goos:
+      - darwin
+    env:
+      - CC=oa64-clang
+      - CXX=oa64-clang++
+    flags:
+      - -trimpath
+
+  - id: agent-browser-linux-amd64
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - amd64
+    goos:
+      - linux
+    env:
+      - CC=x86_64-linux-gnu-gcc
+      - CXX=x86_64-linux-gnu-g++
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      # - -X github.com/co-browser/agent-browser/v1/cmd.GitCommit={{ .ShortCommit }}
+      # - -X github.com/co-browser/agent-browser/v1/cmd.GitTag={{ .Tag }}
+      # - -X github.com/co-browser/agent-browser/v1/cmd.BuildDate={{ .Timestamp }}
+
+  - id: agent-browser-linux-arm64
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - arm64
+    goos:
+      - linux
+    env:
+      - CC=aarch64-linux-gnu-gcc
+      - CXX=aarch64-linux-gnu-g++
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      # - -X github.com/co-browser/agent-browser/v1/cmd.GitCommit={{ .ShortCommit }}
+      # - -X github.com/co-browser/agent-browser/v1/cmd.GitTag={{ .Tag }}
+      # - -X github.com/co-browser/agent-browser/v1/cmd.BuildDate={{ .Timestamp }}
+
+  - id: agent-browser-linux-armhf
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - arm
+    goarm:
+      - 7
+    goos:
+      - linux
+    env:
+      - CC=arm-linux-gnueabihf-gcc
+      - CXX=arm-linux-gnueabihf-g++
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      # - -X github.com/co-browser/agent-browser/v1/cmd.GitCommit={{ .ShortCommit }}
+      # - -X github.com/co-browser/agent-browser/v1/cmd.GitTag={{ .Tag }}
+      # - -X github.com/co-browser/agent-browser/v1/cmd.BuildDate={{ .Timestamp }}
+
+  - id: agent-browser-windows-amd64
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - amd64
+    goos:
+      - windows
+    env:
+      - CC=x86_64-w64-mingw32-gcc
+      - CXX=x86_64-w64-mingw32-g++
+    flags:
+      - -trimpath
+      - -buildmode=exe
+
+  - id: agent-browser-windows-386
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - 386
+    goos:
+      - windows
+    env:
+      - CC=/llvm-mingw/bin/i686-w64-mingw32-gcc
+      - CXX=/llvm-mingw/bin/i686-w64-mingw32-g++
+    flags:
+      - -trimpath
+      - -buildmode=exe
+
+
+  - id: agent-browser-windows-arm64
+    binary: agent-browser
+    main: ./cmd/agent-browser
+    goarch:
+      - arm64
+    goos:
+      - windows
+    env:
+      - CC=/llvm-mingw/bin/aarch64-w64-mingw32-gcc
+      - CXX=/llvm-mingw/bin/aarch64-w64-mingw32-g++
+    flags:
+      - -trimpath
+      - -buildmode=exe
+brews:
+  - name: agent-browser
+    repository:
+      owner: co-browser
+      name: homebrew-agent-browser
+      token: "{{ .Env.GITHUB_TOKEN }}"
+
+    commit_author:
+      name: cobrowser
+      email: go@cobrowser.xyz
+    homepage: "https://cobrowser.xyz"
+    description: "a browser for agents"
+scoops:
+ - name: agent-browser
+   repository:
+     owner: co-browser
+     name: agent-browser-scoop
+   commit_author:
+     name: cobrowser
+     email: go@cobrowser.xyz
+   homepage: "https://cobrowser.xyz"
+   description: "a browser for agents"
+   license: MIT
+archives:
+  - id: release/version
+    ids:
+      - agent-browser-darwin-amd64
+      - agent-browser-darwin-arm64
+      - agent-browser-linux-amd64
+      - agent-browser-linux-arm64
+      - agent-browser-linux-armhf
+      - agent-browser-windows-amd64
+      - agent-browser-windows-386
+      - agent-browser-windows-arm64
+    name_template: '{{ .ProjectName }}-{{ .Tag }}-{{ .Os }}-{{ .Arch }}{{ .Arm }}'
+    wrap_in_directory: false
+    formats: [ 'tar.gz' ]
+    format_overrides:
+    - goos: windows
+      formats: [ 'zip' ]
+    files:
+      - LICENSE
+      - README.md
+checksum:
+  name_template: 'checksums.txt'
+  algorithm: sha256
+snapshot:
+  version_template: "{{ .Tag }}-next"
+changelog:
+  sort: asc
+  filters:
+    exclude:
+    - '^test:'

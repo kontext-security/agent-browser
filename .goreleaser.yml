@@ -147,6 +147,7 @@ scoops:
    repository:
      owner: co-browser
      name: agent-browser-scoop
+     token: "{{ .Env.GITHUB_TOKEN }}"
      pull_request:
         enabled: true
    commit_author:

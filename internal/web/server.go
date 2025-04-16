@@ -12,17 +12,15 @@ import (
 )
 
 // NewMux creates the main HTTP ServeMux.
-func NewMux(params struct {
-	fx.In
-
-	UIHandler  http.Handler `name:"uiHandler"`
-	APIHandler http.Handler `name:"apiHandler"`
-}) *http.ServeMux {
+func NewMux(
+	UIHandler http.Handler,
+	APIHandlers http.Handler,
+) *http.ServeMux {
 	mux := http.NewServeMux()
 	// Define routes here
 	mux.Handle("/metrics", promhttp.Handler())
-	mux.Handle("/", params.UIHandler)
-	mux.Handle("/api/", params.APIHandler)
+	mux.Handle("/", UIHandler)
+	mux.Handle("/api/", APIHandlers)
 
 	return mux
 }

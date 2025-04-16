@@ -1,7 +1,9 @@
 package blocks
 
 import (
-	"github.com/co-browser/agent-browser/internal/web/domain"
+	"fmt"
+
+	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/web/templates/components"
 )
 
@@ -44,7 +46,7 @@ css serverListItemName() {
 	font-weight: bold;
 }
 
-css serverListItemIP() {
+css serverListItemURL() {
 	display: block;
 	font-size: 0.9em;
 	font-style: italic;
@@ -64,7 +66,7 @@ css serverListItemRemove() {
 	border-radius: 4px;
 }
 
-templ Servers(servers []domain.ServerItem) {
+templ Servers(servers []models.MCPServer) {
 	<section class={ serverSection() }>
 		<div class={ serverSectionHeader() }>
 			<h2 class={ serverTitle() }>MCP servers</h2>
@@ -78,14 +80,14 @@ templ Servers(servers []domain.ServerItem) {
 	</section>
 }
 
-templ Server(server domain.ServerItem) {
+templ Server(server models.MCPServer) {
 	<li class={ serverListItem() }>
 		<div class={ serverListItemWrapper() }>
 			<strong class={ serverListItemName() }>{ server.Name }</strong>
-			<div class={ serverListItemIP() }>{ server.IP }</div>
+			<div class={ serverListItemURL() }>{ server.URL }</div>
 		</div>
-		<form method="POST" action="/api/remove">
-			<input type="hidden" name="id" value={ server.ID }/>
+		<form method="POST" action={ templ.SafeURL(fmt.Sprintf("/api/mcp/servers/remove/%d", server.ID)) }>
+			<input type="hidden" name="id" value={ fmt.Sprintf("%d", server.ID) }/>
 			@components.Button(components.ButtonProps{Label: "Remove", Type: "submit", Class: serverListItemRemove()})
 		</form>
 	</li>

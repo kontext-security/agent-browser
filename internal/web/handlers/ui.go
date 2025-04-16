@@ -5,19 +5,21 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/co-browser/agent-browser/internal/backend"
 	"github.com/co-browser/agent-browser/internal/log"
 	"github.com/co-browser/agent-browser/internal/web/templates"
 )
 
 // UIHandler holds dependencies for UI handlers.
 type UIHandler struct {
-	log log.Logger
+	backendService backend.Service
+	log            log.Logger
 }
 
 // NewUIHandler creates a handler for serving the main UI page.
 // It now requires a logger.
-func NewUIHandler(logger log.Logger) http.Handler {
-	h := &UIHandler{log: logger}
+func NewUIHandler(bs backend.Service, logger log.Logger) http.Handler {
+	h := &UIHandler{backendService: bs, log: logger}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", h.serveIndex)
@@ -30,24 +32,17 @@ func NewUIHandler(logger log.Logger) http.Handler {
 
 // serveIndex handles requests for the main UI page.
 func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
+	// Call backend service directly to get the list of servers
+	servers, listServersError := h.backendService.ListMCPServers()
+
+	if listServersError != nil {
+		h.log.Error().Err(listServersError).Msg("failed to fetch MCP server list")
+		http.Error(w, "failed to load server list", http.StatusInternalServerError)
+		return
+	}
+
 	err := templates.IndexPage(templates.IndexPageProps{
-		Servers: []domain.ServerItem{
-			{
-				ID:   "1",
-				Name: "Server Alpha",
-				IP:   "192.168.1.10",
-			},
-			{
-				ID:   "2",
-				Name: "Server Beta",
-				IP:   "192.168.1.11",
-			},
-			{
-				ID:   "3",
-				Name: "Server Charlie",
-				IP:   "192.168.1.12",
-			},
-		},
+		Servers: servers,
 	}).Render(r.Context(), w)
 
 	if err != nil {

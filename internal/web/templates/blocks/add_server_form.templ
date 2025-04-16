@@ -43,7 +43,7 @@ css addServerFormButton() {
 templ AddServerForm() {
 	<section class={ addServerForm() } data-testid="add-server-form">
 		<h2>Add New Server</h2>
-		<form method="POST" action="/api/create">
+		<form method="POST" action="/api/mcp/servers">
 			<div class={ addServerFormField() }>
 				<label class={ addServerFormFieldLabel() } for="name">
 					Server Name:
@@ -53,22 +53,20 @@ templ AddServerForm() {
 					id="name"
 					type="text"
 					name="name"
-					pattern="^[a-zA-Z0-9]([a-zA-Z0-9-_]{0,62}[a-zA-Z0-9])?$"
 					placeholder="Enter server name"
 					required
 				/>
 			</div>
 			<div class={ addServerFormField() }>
-				<label class={ addServerFormFieldLabel() } for="ip">
-					IP Address:
+				<label class={ addServerFormFieldLabel() } for="url">
+					URL Address:
 				</label>
 				<input
 					class={ addServerFormFieldInput() }
-					id="ip"
+					id="url"
 					type="text"
-					pattern="^((25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$"
-					name="ip"
-					placeholder="Enter ip address"
+					name="url"
+					placeholder="Enter URL address"
 					required
 				/>
 			</div>

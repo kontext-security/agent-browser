@@ -29,6 +29,10 @@
           uses: actions/setup-go@v5
           with:
               go-version: '1.24'
+        - name: Workaround Git Security Warning
+          run: |
+            # Workaround a bug in github actions:
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
         - name: Generate templ code
           uses: capthiron/templ-generator-action@v1
           with:

@@ -79,16 +79,6 @@ func (h *APIHandlers) HealthCheck(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
-// rootHandler handles the root path
-func (h *APIHandlers) rootHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("Agent Browser Backend Running\n"))
-}
-
 // routeServerGetRequests handles GET requests for server-specific paths and routes to appropriate handlers
 func (h *APIHandlers) routeServerGetRequests(w http.ResponseWriter, r *http.Request) {
 	// Extract server ID and subpath

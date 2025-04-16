@@ -216,7 +216,7 @@ func (h *SSEHandler) handleEvent(event events.Event) {
 // processAndBroadcastEvent prepares and broadcasts an SSE message for a given event.
 func (h *SSEHandler) processAndBroadcastEvent(event events.Event) {
 	var sseEventName string = "refresh-list" // Use a generic event name
-	var serverID int64 = 0
+	var serverID int64                       // Declare without initial assignment
 	needsBroadcast := false
 
 	// Determine if this event requires a list refresh and get ID if relevant

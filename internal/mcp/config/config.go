@@ -1,5 +1,5 @@
-// Package mcp implements the MCP server logic.
-package mcp
+// Package config provides configuration structures for the MCP component.
+package config
 
 import (
 	"time"
@@ -13,11 +13,11 @@ type RemoteMCPServer struct {
 	URL         string `json:"url"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	ID          int64  `json:"-"` // Add ID field, exclude from JSON config if needed
+	ID          int64  `json:"-"` // ID field, excluded from JSON config
 }
 
-// MCPServerConfig holds the configuration for the MCP server
-type MCPServerConfig struct {
+// ServerConfig holds the configuration for the MCP server
+type ServerConfig struct {
 	Port                 int           `json:"port" default:"8087"`
 	HeartbeatInterval    time.Duration `json:"heartbeat_interval" default:"15s"`
 	HealthCheckInterval  time.Duration `json:"health_check_interval" default:"30s"`
@@ -36,12 +36,12 @@ type ConfigParams struct {
 type ConfigResult struct {
 	fx.Out
 
-	Config MCPServerConfig
+	Config ServerConfig
 }
 
-// NewMCPConfig creates a new MCP configuration
-func NewMCPConfig(p ConfigParams) (ConfigResult, error) {
-	config := MCPServerConfig{
+// NewConfig creates a new MCP configuration
+func NewConfig(p ConfigParams) (ConfigResult, error) {
+	config := ServerConfig{
 		Port:                 8087,
 		HeartbeatInterval:    15 * time.Second,
 		HealthCheckInterval:  30 * time.Second,

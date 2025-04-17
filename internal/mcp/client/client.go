@@ -5,10 +5,10 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 )
 
-// Re-export the SSEMCPClient from mark3labs/mcp-go/client
+// SSEMCPClient provides the Server-Sent Events implementation of the MCP client
 type SSEMCPClient = client.SSEMCPClient
 
-// NewSSEMCPClient creates a new SSE MCP client with a 60 second timeout
+// NewSSEMCPClient creates a new SSE MCP client
 func NewSSEMCPClient(url string) (*SSEMCPClient, error) {
 	return client.NewSSEMCPClient(url)
 }

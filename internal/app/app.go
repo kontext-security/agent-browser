@@ -11,6 +11,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
 	"github.com/co-browser/agent-browser/internal/mcp"
+	"github.com/co-browser/agent-browser/internal/mcp/config"
 	"github.com/co-browser/agent-browser/internal/web"
 	"github.com/co-browser/agent-browser/internal/web/client"
 	"github.com/co-browser/agent-browser/internal/web/handlers"
@@ -60,7 +61,7 @@ var DatabaseModule = fx.Module("database",
 // Currently loads MCP configuration.
 var ConfigModule = fx.Module("config",
 	fx.Provide(
-		mcp.NewMCPConfig,
+		config.NewConfig,
 	),
 )
 

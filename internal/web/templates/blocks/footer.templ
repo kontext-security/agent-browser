@@ -1,13 +1,10 @@
 package blocks
 
-css footer() {
-	background-color: #333;
-	color: #fff;
-	padding: 20px;
-}
-
+// REMOVED Empty CSS definition that caused errors
 templ Footer(content string) {
-	<footer class={ footer() } data-testid="footer">
-		<p>{ content }</p>
+	<footer class="footer footer-center p-4 bg-base-300 text-base-content mt-auto">
+		<aside>
+			<p>{ content }</p>
+		</aside>
 	</footer>
 }

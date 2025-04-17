@@ -118,7 +118,7 @@ var MCPClientModule = fx.Module("mcp_client",
 // WebModule provides the HTTP server, API handlers, UI handlers, and SSE handler.
 var WebModule = fx.Module("web",
 	fx.Provide(
-		// Provide UI handler (depends on Logger, BackendService)
+		// Provide UI handler struct (depends on Logger, BackendService)
 		handlers.NewUIHandler,
 		// Provide API handlers (depends on BackendService, Logger)
 		func(bs backend.Service, logger log.Logger) *handlers.APIHandlers {
@@ -151,15 +151,24 @@ var WebModule = fx.Module("web",
 		web.NewServer,
 	),
 	// Register handlers with the router
-	fx.Invoke(func(mux *http.ServeMux, apiHandlers *handlers.APIHandlers, uiHandler http.Handler, sseHandler *handlers.SSEHandler) {
+	fx.Invoke(func(mux *http.ServeMux, apiHandlers *handlers.APIHandlers, uiHandler *handlers.UIHandler, sseHandler *handlers.SSEHandler) {
 		// API Routes (includes Swagger/OpenAPI docs)
 		apiHandlers.RegisterRoutes(mux)
-		// UI Route
-		mux.Handle("/ui/", http.StripPrefix("/ui/", uiHandler))                    // Serve UI under /ui/
-		mux.Handle("/", http.RedirectHandler("/ui/", http.StatusMovedPermanently)) // Redirect root to UI
-		// SSE Route
+
+		// --- UI Routes (Registered directly) ---
+		mux.HandleFunc("/ui/", uiHandler.ServeIndex) // Note trailing slash
+		// mux.HandleFunc("/ui/add", uiHandler.ServeAddPage)       // Removed
+		// mux.HandleFunc("/ui/success", uiHandler.ServeSuccessPage) // Removed
+		// mux.HandleFunc("/ui/error", uiHandler.ServeErrorPage)   // Removed
+
+		// --- Root Redirect ---
+		// Use mux.Handle for http.RedirectHandler as it returns an http.Handler
+		mux.Handle("/", http.RedirectHandler("/ui/", http.StatusMovedPermanently))
+
+		// --- SSE Route ---
 		mux.HandleFunc("/api/events", sseHandler.ServeHTTP)
-		// Metrics Route (already in api.go RegisterRoutes? If not, add here)
+
+		// Metrics Route (example, if needed)
 		// mux.Handle("/metrics", promhttp.Handler())
 	}),
 	// Register web server lifecycle hooks for starting/stopping the server

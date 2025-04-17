@@ -956,11 +956,18 @@ func (cm *ConnectionManager) handleServerRemoved(event events.Event) {
 		if _, toolsExist := cm.toolsByServer[removedEvent.ServerURL]; toolsExist {
 			delete(cm.toolsByServer, removedEvent.ServerURL)
 			mcpToolsTotal.WithLabelValues(removedEvent.ServerURL).Set(0)
-			// Refreshing the MCP server tools might need to happen AFTER the backend confirms DB update.
-			// Let's assume ToolsProcessedInDBEvent handles this refresh.
-			// cm.refreshMCPServerTools() // Avoid calling this directly here
+			// Refreshing the MCP server tools MUST happen after removal
+			cm.logger.Info().Msg("Triggering local MCP tool refresh after server removal.")
+			cm.refreshMCPServerTools()
+			cm.mu.Unlock() // Unlock before publishing event
+
+			// Publish event to signal local tools changed
+			cm.logger.Info().Msg("Publishing LocalToolsRefreshedEvent after server removal.")
+			cm.eventBus.Publish(events.NewLocalToolsRefreshedEvent())
+
+		} else {
+			cm.mu.Unlock() // Ensure unlock even if tools didn't exist
 		}
-		cm.mu.Unlock()
 
 	} else {
 		cm.logger.Info().Str("url", removedEvent.ServerURL).Msg("No active connection found for removed server")

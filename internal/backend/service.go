@@ -81,6 +81,8 @@ func (s *service) AddMCPServer(name, url string) (*models.MCPServer, error) {
 		s.logger.Debug().Interface("server", newServer).Msg("Fetched new server for event")
 	}
 	s.bus.Publish(events.NewServerAddedEvent(*newServer))
+	// Publish data update event for UI
+	s.bus.Publish(events.NewServerDataUpdatedEvent())
 	return newServer, nil
 }
 
@@ -103,6 +105,8 @@ func (s *service) RemoveMCPServer(id int64) error {
 	}
 	s.logger.Info().Str("name", server.Name).Str("url", serverURL).Int64("id", id).Msg("Removed MCP Server")
 	s.bus.Publish(events.NewServerRemovedEvent(id, serverURL))
+	// Publish data update event for UI
+	s.bus.Publish(events.NewServerDataUpdatedEvent())
 	return nil
 }
 
@@ -183,6 +187,9 @@ func (s *service) UpdateMCPServerStatus(id int64, state models.ConnectionState, 
 	// s.bus.Publish(events.NewServerStatusChangedEvent(id, state, errStr))
 	s.logger.Debug().Int64("id", id).Str("state", string(state)).Msg("Updated server status in DB (event published by ConnectionManager)")
 
+	// Publish data update event for UI AFTER DB update
+	s.bus.Publish(events.NewServerDataUpdatedEvent())
+
 	// Fetching the updated server is no longer strictly necessary just for publishing the event
 	// updatedServer, getErr := s.db.GetServerByID(id)
 	// if getErr != nil || updatedServer == nil {
@@ -226,6 +233,10 @@ func (s *service) UpdateMCPServer(id int64, name, url string) (*models.MCPServer
 
 	s.logger.Info().Int64("id", id).Str("newName", name).Str("newURL", url).Msg("Updated MCP Server Details")
 	// s.bus.Publish(events.NewServerUpdatedEvent(*updatedServer)) // TODO: Define and use a ServerUpdatedEvent
+
+	// Publish data update event for UI
+	s.bus.Publish(events.NewServerDataUpdatedEvent())
+
 	return updatedServer, nil
 }
 
@@ -338,8 +349,8 @@ func (s *service) HandleToolsUpdated(event events.Event) {
 		s.logger.Warn().Int64("serverID", serverID).Msg("Skipping ToolsProcessedInDBEvent due to errors during tool upsert")
 	}
 
-	// TODO: Potentially publish another event like 'ToolsProcessed' if other components
-	// need to know the DB update is complete (e.g., to trigger MCP server tool refresh).
+	// Publish data update event for UI as tool list might have changed
+	s.bus.Publish(events.NewServerDataUpdatedEvent())
 }
 
 // RegisterEventHandlers registers the necessary event handlers for the backend service.

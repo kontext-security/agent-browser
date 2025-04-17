@@ -1,37 +1,44 @@
 package templates
 
-import "github.com/co-browser/agent-browser/internal/web/templates/blocks"
+import (
+	"github.com/co-browser/agent-browser/internal/backend/models"
+	"github.com/co-browser/agent-browser/internal/web/templates/blocks"
+	"github.com/co-browser/agent-browser/internal/web/templates/components" // Import the components package
+	// "github.com/co-browser/agent-browser/internal/web/templates/components" // Components might be unused now
+)
 
-templ IndexPage() {
+// IndexPageProps defines the properties needed for the IndexPage template.
+// This is now defined in the Go file, matching the handler.
+type IndexPageProps struct {
+	Servers []models.MCPServer
+}
+
+templ IndexPage(props IndexPageProps) {
 	<!DOCTYPE html>
-	<html lang="en" data-theme="light">
+	<html lang="en" data-theme="winter">
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-			<title>MCP Aggregator</title>
+			<title>Agent Browser :: MCP Dashboard</title>
+			<link href="https://cdn.jsdelivr.net/npm/daisyui@4.11.1/dist/full.min.css" rel="stylesheet" type="text/css"/>
+			<script src="https://cdn.tailwindcss.com"></script>
+			<script src="https://unpkg.com/htmx.org@1.9.10" integrity="sha384-D1Kt99CQMDuVetoL1lrYwg5t+9QdHe7NLX/SoJYkXDFfX37iInKRy5xLSi8nO7UC" crossorigin="anonymous"></script>
+			<script src="https://unpkg.com/htmx.org/dist/ext/sse.js"></script>
 			<style>
-      	html, body {
-        	height: 100%;
-          margin: 0;
-        }
-
-        body {
-          display: flex;
-          flex-direction: column;
-          min-height: 100vh;
-        }
-
-        main {
-          flex: 1;
-        }
-    	</style>
+				html, body {
+					min-height: 100%;
+				}
+			</style>
 		</head>
-		<body style="margin: 0">
-			@blocks.Header("Welcome to MCP Aggregator")
-			<main>
-				<!-- Add more content here -->
+		<body class="flex flex-col min-h-screen" hx-ext="sse" sse-connect="/api/events">
+			@blocks.Header("Agent Browser :: MCP Dashboard")
+			<main class="flex-grow container mx-auto p-4">
+				<div class="flex justify-between items-center mb-4">
+					<h2 class="text-xl font-semibold">Add New MCP Server</h2>
+				</div>
+				@components.AddServerFormComponent()
+				@ServerListComponent(props.Servers)
 			</main>
-			@blocks.Footer("Footer")
 		</body>
 	</html>
 }

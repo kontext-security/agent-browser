@@ -2,7 +2,6 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/co-browser/agent-browser/internal/backend"
@@ -16,22 +15,16 @@ type UIHandler struct {
 	log            log.Logger
 }
 
-// NewUIHandler creates a handler for serving the main UI page.
-// It now requires a logger.
-func NewUIHandler(bs backend.Service, logger log.Logger) http.Handler {
+// NewUIHandler creates a *UIHandler struct containing dependencies.
+// It no longer returns an http.Handler but the struct itself.
+func NewUIHandler(bs backend.Service, logger log.Logger) *UIHandler {
 	h := &UIHandler{backendService: bs, log: logger}
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("/", h.serveIndex)
-	mux.HandleFunc("/add", h.serveAddPage)
-	mux.HandleFunc("/success", h.serveSuccessPage)
-	mux.HandleFunc("/error", h.serveErrorPage)
-
-	return mux
+	return h
 }
 
 // serveIndex handles requests for the main UI page.
-func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
+// Renamed to ServeIndex to be exported
+func (h *UIHandler) ServeIndex(w http.ResponseWriter, r *http.Request) {
 	// Call backend service directly to get the list of servers
 	servers, listServersError := h.backendService.ListMCPServers()
 
@@ -53,7 +46,9 @@ func (h *UIHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *UIHandler) serveAddPage(w http.ResponseWriter, r *http.Request) {
+/* // Remove Add Page Handler
+// Renamed to ServeAddPage to be exported
+func (h *UIHandler) ServeAddPage(w http.ResponseWriter, r *http.Request) { // Exported
 	err := templates.AddPage(templates.AddPageProps{}).Render(r.Context(), w)
 
 	if err != nil {
@@ -61,8 +56,11 @@ func (h *UIHandler) serveAddPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
 	}
 }
+*/
 
-func (h *UIHandler) serveSuccessPage(w http.ResponseWriter, r *http.Request) {
+/* // Remove Success Page Handler
+// Renamed to ServeSuccessPage to be exported
+func (h *UIHandler) ServeSuccessPage(w http.ResponseWriter, r *http.Request) { // Exported
 	name := r.URL.Query().Get("name")
 	ip := r.URL.Query().Get("ip")
 
@@ -79,8 +77,11 @@ func (h *UIHandler) serveSuccessPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
 	}
 }
+*/
 
-func (h *UIHandler) serveErrorPage(w http.ResponseWriter, r *http.Request) {
+/* // Remove Error Page Handler
+// Renamed to ServeErrorPage to be exported
+func (h *UIHandler) ServeErrorPage(w http.ResponseWriter, r *http.Request) { // Exported
 	errorText := r.URL.Query().Get("error")
 
 	var text string
@@ -96,3 +97,4 @@ func (h *UIHandler) serveErrorPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to render page", http.StatusInternalServerError)
 	}
 }
+*/

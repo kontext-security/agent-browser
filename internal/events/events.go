@@ -24,6 +24,8 @@ const (
 	ToolsProcessedInDB EventType = "tools.processed.db"
 	// LocalToolsRefreshed indicates the agent's own exposed toolset was potentially updated.
 	LocalToolsRefreshed EventType = "local.tools.refreshed"
+	// ServerDataUpdated signals that backend data relevant to the UI has changed.
+	ServerDataUpdated EventType = "server.data.updated"
 	// Add more event types as needed
 )
 
@@ -138,6 +140,22 @@ func NewToolsProcessedInDBEvent(serverID int64, serverURL string) *ToolsProcesse
 		baseEvent: newBaseEvent(ToolsProcessedInDB),
 		ServerID:  serverID,
 		ServerURL: serverURL,
+	}
+}
+
+// --- NEW Event for UI Updates ---
+
+// ServerDataUpdatedEvent is published by the BackendService after any operation
+// that changes data relevant to the UI (add, remove, status update, etc.).
+type ServerDataUpdatedEvent struct {
+	baseEvent
+	// Add specific change details if needed later (e.g., ServerID, ChangeType)
+}
+
+// NewServerDataUpdatedEvent creates a new ServerDataUpdatedEvent.
+func NewServerDataUpdatedEvent() *ServerDataUpdatedEvent {
+	return &ServerDataUpdatedEvent{
+		baseEvent: newBaseEvent(ServerDataUpdated),
 	}
 }
 

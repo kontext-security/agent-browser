@@ -193,27 +193,47 @@ func (h *SSEHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // listenToEvents subscribes to the event bus and processes events.
 func (h *SSEHandler) listenToEvents() {
-	// Subscribe to specific events using handler functions
-	h.bus.Subscribe(events.ServerAdded, h.handleEvent)
-	h.bus.Subscribe(events.ServerRemoved, h.handleEvent)
-	h.bus.Subscribe(events.ServerStatusChanged, h.handleEvent)
+	// Subscribe to the consolidated ServerDataUpdated event
+	h.bus.Subscribe(events.ServerDataUpdated, h.handleServerDataUpdated)
+	// Remove individual subscriptions
+	// h.bus.Subscribe(events.ServerAdded, h.handleEvent)
+	// h.bus.Subscribe(events.ServerRemoved, h.handleEvent)
+	// h.bus.Subscribe(events.ServerStatusChanged, h.handleEvent)
 	// h.bus.Subscribe(events.ToolsUpdated, h.handleEvent) // Add if needed
 
-	h.logger.Info().Msg("SSE handler subscribed to event bus")
+	h.logger.Info().Msg("SSE handler subscribed to ServerDataUpdated events")
 
 	// Keep the goroutine alive until the handler context is cancelled
 	<-h.ctx.Done()
 	h.logger.Info().Msg("SSE event listener stopping due to context cancellation.")
 }
 
+// handleServerDataUpdated processes the ServerDataUpdated event and triggers a broadcast.
+func (h *SSEHandler) handleServerDataUpdated(event events.Event) {
+	// Type assert to check if it's the correct event type (optional but good practice)
+	if _, ok := event.(*events.ServerDataUpdatedEvent); !ok {
+		h.logger.Warn().Str("eventType", string(event.Type())).Msg("Received unexpected event type in handleServerDataUpdated")
+		return
+	}
+
+	h.logger.Debug().Str("eventType", string(event.Type())).Msg("SSE handler processing ServerDataUpdated event")
+	// Trigger a generic refresh broadcast
+	go h.broadcastRefresh()
+}
+
 // handleEvent is called by the event bus dispatcher when a subscribed event occurs.
+// DEPRECATED: Use handleServerDataUpdated instead.
+/*
 func (h *SSEHandler) handleEvent(event events.Event) {
 	h.logger.Debug().Str("eventType", string(event.Type())).Msg("SSE handler processing event")
 	// Process and broadcast in a separate goroutine to avoid blocking the event bus dispatcher
 	go h.processAndBroadcastEvent(event)
 }
+*/
 
 // processAndBroadcastEvent prepares and broadcasts an SSE message for a given event.
+// DEPRECATED: Use broadcastRefresh instead.
+/*
 func (h *SSEHandler) processAndBroadcastEvent(event events.Event) {
 	var sseEventName string = "refresh-list" // Use a generic event name
 	var serverID int64                       // Declare without initial assignment
@@ -248,13 +268,21 @@ func (h *SSEHandler) processAndBroadcastEvent(event events.Event) {
 	// Including the server ID in the data is optional but can be useful for debugging on the client.
 	// For simplicity, we can just send an empty data payload.
 	// sseMsg := h.formatSSEMessage(sseEventName, []byte(fmt.Sprintf(`{"serverId": %d}`, serverID)))
-	sseMsg := h.formatSSEMessage(sseEventName, []byte("")) // Empty data payload
-
-	h.logger.Info().Str("eventName", sseEventName).Msg("Broadcasting SSE refresh trigger")
+	sseMsg := h.formatSSEMessage(sseEventName, nil)
 	h.broadcast <- sseMsg
+	h.logger.Info().Str("eventName", sseEventName).Msg("Broadcasted SSE message")
+}
+*/
+
+// broadcastRefresh formats and sends a generic 'refresh-list' SSE message.
+func (h *SSEHandler) broadcastRefresh() {
+	sseEventName := "refresh-list"
+	sseMsg := h.formatSSEMessage(sseEventName, nil) // No data needed for generic refresh
+	h.broadcast <- sseMsg
+	h.logger.Info().Str("eventName", sseEventName).Msg("Broadcasted SSE refresh message")
 }
 
-// formatSSEMessage formats data into a valid SSE message string.
+// formatSSEMessage constructs a message in SSE format.
 func (h *SSEHandler) formatSSEMessage(eventName string, data []byte) []byte {
 	var msg bytes.Buffer
 	fmt.Fprintf(&msg, "event: %s\n", eventName)

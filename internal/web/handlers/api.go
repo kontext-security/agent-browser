@@ -12,6 +12,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/log"
 	"github.com/co-browser/agent-browser/internal/web/templates"
+	"github.com/co-browser/agent-browser/internal/web/templates/components"
 	// "github.com/gorilla/mux" // Example: Assuming a router like gorilla/mux for path params
 )
 
@@ -54,7 +55,7 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	mux.HandleFunc("POST /api/mcp/servers/update/", h.routeServerUpdateRequests)
 
 	// For delete requests (remove server)
-	mux.HandleFunc("POST /api/mcp/servers/remove/", h.routeServerDeleteRequests)
+	mux.HandleFunc("DELETE /api/mcp/servers/", h.routeServerDeleteRequests)
 
 	// For POST requests (rediscover tools)
 	mux.HandleFunc("POST /api/mcp/servers/", h.routeServerPostRequests)
@@ -142,7 +143,8 @@ func (h *APIHandlers) routeServerUpdateRequests(w http.ResponseWriter, r *http.R
 
 // routeServerDeleteRequests handles DELETE requests for server-specific paths (Recommended structure)
 func (h *APIHandlers) routeServerDeleteRequests(w http.ResponseWriter, r *http.Request) {
-	serverID, subpath, err := parseServerPath(r.URL.Path, "/api/mcp/servers/remove/")
+	// Update prefix to match the new route pattern
+	serverID, subpath, err := parseServerPath(r.URL.Path, "/api/mcp/servers/")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -150,7 +152,7 @@ func (h *APIHandlers) routeServerDeleteRequests(w http.ResponseWriter, r *http.R
 
 	switch subpath {
 	case "":
-		// POST /api/mcp/servers/remove/:id - Remove server
+		// DELETE /api/mcp/servers/:id - Remove server
 		h.RemoveMCPServer(w, r, serverID)
 	default:
 		http.NotFound(w, r)
@@ -191,7 +193,9 @@ func (h *APIHandlers) AddMCPServer(w http.ResponseWriter, r *http.Request) {
 	// Parse form data
 	if err := r.ParseForm(); err != nil {
 		h.logger.Error().Err(err).Msg("Failed to parse form data")
-		http.Redirect(w, r, "/error?error=Form parse error", http.StatusSeeOther)
+		w.WriteHeader(http.StatusBadRequest)
+		// Use components package directly
+		components.AddServerErrorFeedback("Form parse error").Render(r.Context(), w)
 		return
 	}
 
@@ -199,24 +203,34 @@ func (h *APIHandlers) AddMCPServer(w http.ResponseWriter, r *http.Request) {
 	url := r.FormValue("url")
 
 	if name == "" || url == "" {
-		http.Redirect(w, r, "/error?error=Missing name or url", http.StatusSeeOther)
+		w.WriteHeader(http.StatusBadRequest)
+		// Use components package directly
+		components.AddServerErrorFeedback("Missing name or url").Render(r.Context(), w)
 		return
 	}
 
-	_, err := h.backendService.AddMCPServer(name, url)
+	server, err := h.backendService.AddMCPServer(name, url)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Error adding MCP server via API")
-
-		if err.Error() == fmt.Sprintf("MCP server with URL '%s' already exists", url) {
-			http.Redirect(w, r, "/error?error=Server already exists", http.StatusSeeOther)
-			return
+		errorMsg := "Internal server error adding server"
+		statusCode := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "already exists") {
+			statusCode = http.StatusBadRequest
+			errorMsg = fmt.Sprintf("Server with URL '%s' already exists", url)
 		}
-
-		http.Redirect(w, r, "/error?error=Internal server error", http.StatusSeeOther)
+		w.WriteHeader(statusCode)
+		// Use components package directly
+		components.AddServerErrorFeedback(errorMsg).Render(r.Context(), w)
 		return
 	}
 
-	http.Redirect(w, r, "/success", http.StatusSeeOther)
+	// Success: Return success alert fragment for the feedback div
+	w.WriteHeader(http.StatusOK)
+	// Send HX-Trigger to reset form after successful request (Optional - requires JS listener)
+	// w.Header().Set("HX-Trigger", "resetAddForm")
+	// Use components package directly
+	components.AddServerSuccessFeedback(server.Name).Render(r.Context(), w)
+	// SSE refresh will handle list update separately
 }
 
 // ListMCPServers handles GET /api/mcp/servers - Returns full JSON
@@ -239,24 +253,16 @@ func (h *APIHandlers) ListMCPServersFragment(w http.ResponseWriter, r *http.Requ
 	servers, err := h.backendService.ListMCPServers()
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Error listing MCP servers for fragment")
-		// Optionally render an error message within the fragment
-		// w.WriteHeader(http.StatusInternalServerError)
-		// templates.ServerErrorFragment("Failed to load servers").Render(r.Context(), w)
-		// For now, return empty list on error
-		servers = []models.MCPServer{}
+		w.WriteHeader(http.StatusInternalServerError)
+		// Use components package directly for error feedback
+		components.AddServerErrorFeedback("Failed to load server list").Render(r.Context(), w)
+		return
 	}
 
 	// Set content type to HTML
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	// Render only the body component
-	component := templates.ServerListBodyComponent(servers)
-	err = component.Render(r.Context(), w)
-	if err != nil {
-		h.logger.Error().Err(err).Msg("Error rendering server list fragment")
-		// Don't write header again if Render already wrote partial content
-		// http.Error(w, "Failed to render server list fragment", http.StatusInternalServerError)
-	}
+	// Render the list body component directly using parent templates package
+	templates.ServerListBodyComponent(servers).Render(r.Context(), w)
 }
 
 // GetMCPServer handles GET /api/mcp/servers/:id
@@ -337,22 +343,25 @@ func (h *APIHandlers) UpdateMCPServer(w http.ResponseWriter, r *http.Request, se
 	}
 }
 
-// RemoveMCPServer handles POST /api/mcp/servers/:id
+// RemoveMCPServer handles DELETE /api/mcp/servers/:id
 func (h *APIHandlers) RemoveMCPServer(w http.ResponseWriter, r *http.Request, serverID int64) {
 	err := h.backendService.RemoveMCPServer(serverID)
-
 	if err != nil {
-		h.logger.Error().Err(err).Int64("serverId", serverID).Msg("Error removing MCP server via API")
-
+		h.logger.Error().Err(err).Int64("serverID", serverID).Msg("Error removing MCP server via API")
+		// Return error response for HTMX
 		if strings.Contains(err.Error(), "not found") {
-			http.Redirect(w, r, "/error?error=Server not found", http.StatusSeeOther)
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(fmt.Sprintf("Server with ID %d not found", serverID)))
 		} else {
-			http.Redirect(w, r, "/error?error=Failed to remove server", http.StatusSeeOther)
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("Internal server error removing server"))
 		}
 		return
 	}
 
-	http.Redirect(w, r, "/success", http.StatusSeeOther)
+	// Success: Return 200 OK. List update will happen via SSE.
+	w.WriteHeader(http.StatusOK)
+	// No body needed
 }
 
 // --- Tool Management Handlers ---

@@ -1,0 +1,60 @@
+package components
+
+// AddServerFormComponent renders an inline form for adding a new server.
+templ AddServerFormComponent() {
+	<div class="p-4 border rounded-lg shadow-sm bg-base-100 mb-6">
+		// Use flexbox for layout, wrap on small screens
+		<form id="add-server-form" class="flex flex-wrap items-end gap-3" method="POST" hx-post="/api/mcp/servers" hx-target="#add-server-inline-feedback" hx-swap="innerHTML" hx-indicator="#add-indicator">
+			// Server Name Input - Grow to take available space
+			<label class="form-control flex-grow min-w-[150px]">
+				<div class="label pt-0">
+					<span class="label-text">Server Name</span>
+				</div>
+				<input type="text" name="name" placeholder="My API Server" class="input input-sm input-bordered w-full" required/>
+			</label>
+			// Server URL Input - Grow significantly
+			<label class="form-control flex-grow-[2] min-w-[250px]">
+				<div class="label pt-0">
+					<span class="label-text">Server URL (SSE Endpoint)</span>
+				</div>
+				<input type="text" name="url" placeholder="http://localhost:8001/sse" class="input input-sm input-bordered w-full" required/>
+			</label>
+			// Submit Button
+			<button type="submit" class="btn btn-primary btn-sm">
+				Add Server
+				<span id="add-indicator" class="loading loading-spinner loading-xs htmx-indicator"></span>
+			</button>
+		</form>
+		// Feedback Area - Below the form
+		<div id="add-server-inline-feedback" class="min-h-[40px] mt-3"></div>
+	</div>
+}
+
+// AddServerErrorFeedback displays an error message inline
+templ AddServerErrorFeedback(message string) {
+	<div class="alert alert-error mt-3">
+		<svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+		<span>{ message }</span>
+	</div>
+}
+
+// AddServerSuccessFeedback displays a success message inline
+templ AddServerSuccessFeedback(serverName string) {
+	<div class="alert alert-success mt-3">
+		<svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+		<span>Server "{ serverName }" added successfully!</span>
+	</div>
+	// Updated script: Clear the inline form
+	<script>
+		setTimeout(() => {
+			const form = document.getElementById('add-server-form');
+			if (form) {
+				form.reset();
+			}
+			const feedbackArea = document.getElementById('add-server-inline-feedback');
+			if (feedbackArea) {
+				feedbackArea.innerHTML = '';
+			}
+		}, 1500);
+	</script>
+}

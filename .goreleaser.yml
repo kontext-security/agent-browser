@@ -129,10 +129,28 @@ builds:
     flags:
       - -trimpath
       - -buildmode=exe
+
 sboms:
-  - artifacts: archive
+  - id: archive
+    artifacts: archive
     documents:
       - "${artifact}.spdx.json"
+  - id: source
+    artifacts: source
+    documents:
+      - "${artifact}.spdx.json"
+signs:
+  - cmd: cosign
+    env:
+      - COSIGN_EXPERIMENTAL=1
+    certificate: "${artifact}.pem"
+    args:
+      - sign-blob
+      - "--output-certificate=${certificate}"
+      - "--output-signature=${signature}"
+      - "${artifact}"
+    artifacts: checksum
+    output: true
 
 brews:
   - name: agent-browser

@@ -1,3 +1,4 @@
+// Package client provides HTTP client functionality for API interactions.
 package client
 
 import (
@@ -10,39 +11,22 @@ import (
 
 	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/log"
+	"github.com/co-browser/agent-browser/internal/web/config"
 )
-
-// Config holds configuration for the API client
-type Config struct {
-	BaseURL    string
-	Timeout    time.Duration
-	MaxRetries int
-	RetryDelay time.Duration
-}
-
-// DefaultConfig returns a default configuration
-func DefaultConfig() Config {
-	return Config{
-		BaseURL:    "http://localhost:8080",
-		Timeout:    10 * time.Second,
-		MaxRetries: 3,
-		RetryDelay: time.Second,
-	}
-}
 
 // Client provides methods to interact with the agent-browser API
 type Client struct {
-	config Config
+	config config.ClientConfig
 	http   *http.Client
 	logger log.Logger
 }
 
 // NewClient creates a new API client instance
-func NewClient(config Config, logger log.Logger) *Client {
+func NewClient(config config.ClientConfig, logger log.Logger) *Client {
 	return &Client{
 		config: config,
 		http: &http.Client{
-			Timeout: config.Timeout,
+			Timeout: time.Duration(config.TimeoutSec) * time.Second,
 		},
 		logger: logger,
 	}
@@ -126,7 +110,7 @@ func (c *Client) do(req *http.Request, response interface{}) error {
 		if err != nil {
 			lastErr = err
 			c.logger.Warn().Err(err).Int("attempt", attempt).Msg("Request failed, retrying...")
-			time.Sleep(c.config.RetryDelay)
+			time.Sleep(time.Duration(c.config.RetryDelaySec) * time.Second)
 			continue
 		}
 		defer resp.Body.Close()
@@ -134,7 +118,7 @@ func (c *Client) do(req *http.Request, response interface{}) error {
 		if resp.StatusCode >= 400 {
 			lastErr = fmt.Errorf("request failed with status %d", resp.StatusCode)
 			c.logger.Warn().Int("statusCode", resp.StatusCode).Int("attempt", attempt).Msg("Request failed, retrying...")
-			time.Sleep(c.config.RetryDelay)
+			time.Sleep(time.Duration(c.config.RetryDelaySec) * time.Second)
 			continue
 		}
 

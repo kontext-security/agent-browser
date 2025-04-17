@@ -11,9 +11,10 @@ import (
 	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
 	"github.com/co-browser/agent-browser/internal/mcp"
-	"github.com/co-browser/agent-browser/internal/mcp/config"
+	mcpConfig "github.com/co-browser/agent-browser/internal/mcp/config"
 	"github.com/co-browser/agent-browser/internal/web"
 	"github.com/co-browser/agent-browser/internal/web/client"
+	webConfig "github.com/co-browser/agent-browser/internal/web/config"
 	"github.com/co-browser/agent-browser/internal/web/handlers"
 
 	"go.uber.org/fx"
@@ -61,7 +62,7 @@ var DatabaseModule = fx.Module("database",
 // Currently loads MCP configuration.
 var ConfigModule = fx.Module("config",
 	fx.Provide(
-		config.NewConfig,
+		mcpConfig.NewConfig,
 	),
 )
 
@@ -94,44 +95,42 @@ var BackendModule = fx.Module("backend",
 	*/
 )
 
-// MCPClientModule provides the components responsible for connecting *to* remote MCP servers.
-// This includes the ConnectionManager and the API client used by the ConnectionManager
-// to update this agent's status and sync tools via its own web API.
+// MCPClientModule provides the components responsible for connecting to remote MCP servers.
 var MCPClientModule = fx.Module("mcp_client",
 	fx.Provide(
-		// Provide the web API client used by MCP components
+		// Provide the web API client
 		func(logger log.Logger) *client.Client {
-			// TODO: Make API client base URL configurable
-			config := client.DefaultConfig()
-			// DefaultConfig likely points to localhost, which is correct for the agent
-			// calling its own API.
+			config := webConfig.ClientConfig{
+				BaseURL:       "http://localhost:8080",
+				TimeoutSec:    10,
+				MaxRetries:    3,
+				RetryDelaySec: 1,
+			}
 			return client.NewClient(config, logger)
 		},
-		// Provide MCP components (like ConnectionManager)
+		// Provide MCP components
 		mcp.NewMCPComponents,
 	),
-	// Register lifecycle hooks for starting/stopping the MCP ConnectionManager
+	// Register lifecycle hooks
 	fx.Invoke(mcp.RegisterMCPServerHooks),
-	// Register event subscribers for the ConnectionManager
+	// Register event subscribers
 	fx.Invoke(mcp.RegisterEventSubscribers),
 )
 
 // WebModule provides the HTTP server, API handlers, UI handlers, and SSE handler.
 var WebModule = fx.Module("web",
 	fx.Provide(
-		// Provide UI handler struct (depends on Logger, BackendService)
+		// Provide UI handler struct
 		handlers.NewUIHandler,
-		// Provide API handlers (depends on BackendService, Logger)
+
+		// Provide API handlers
 		func(bs backend.Service, logger log.Logger) *handlers.APIHandlers {
 			return handlers.NewAPIHandlers(bs, logger)
 		},
-		// Provide SSE handler (depends on Logger, EventBus, BackendService)
-		// Note: Fx automatically provides context.Background() if context.Context is needed.
+
+		// Provide SSE handler
 		func(lc fx.Lifecycle, logger log.Logger, bus events.Bus, bs backend.Service) *handlers.SSEHandler {
-			// Create handler with background context
-			// The handler manages its own internal context cancellation via Stop().
 			sseHandler := handlers.NewSSEHandler(context.Background(), logger, bus, bs)
-			// Register Stop hook
 			lc.Append(fx.Hook{
 				OnStop: func(_ context.Context) error {
 					logger.Info().Msg("Stopping SSE handler...")
@@ -141,42 +140,33 @@ var WebModule = fx.Module("web",
 			})
 			return sseHandler
 		},
-		// Provide the HTTP request router (ServeMux)
-		// Pass apiHandler and uiHandler explicitly if NewMux requires them.
-		// Assuming NewMux takes no arguments for now as per web/server.go structure.
-		// We register handlers via fx.Invoke later.
+
+		// Provide the HTTP router
 		func() *http.ServeMux {
 			return http.NewServeMux()
 		},
-		// Provide the HTTP server itself (depends on ServeMux)
+
+		// Provide the HTTP server
 		web.NewServer,
 	),
+
 	// Register handlers with the router
 	fx.Invoke(func(mux *http.ServeMux, apiHandlers *handlers.APIHandlers, uiHandler *handlers.UIHandler, sseHandler *handlers.SSEHandler) {
-		// API Routes (includes Swagger/OpenAPI docs)
+		// API Routes
 		apiHandlers.RegisterRoutes(mux)
 
-		// --- UI Routes (Registered directly) ---
-		mux.HandleFunc("/ui/", uiHandler.ServeIndex) // Note trailing slash
-		// mux.HandleFunc("/ui/add", uiHandler.ServeAddPage)       // Removed
-		// mux.HandleFunc("/ui/success", uiHandler.ServeSuccessPage) // Removed
-		// mux.HandleFunc("/ui/error", uiHandler.ServeErrorPage)   // Removed
+		// UI Routes
+		mux.HandleFunc("/ui/", uiHandler.ServeIndex)
 
-		// --- Root Redirect ---
-		// Use mux.Handle for http.RedirectHandler as it returns an http.Handler
+		// Root Redirect
 		mux.Handle("/", http.RedirectHandler("/ui/", http.StatusMovedPermanently))
 
-		// --- SSE Route ---
+		// SSE Route
 		mux.HandleFunc("/api/events", sseHandler.ServeHTTP)
-
-		// Metrics Route (example, if needed)
-		// mux.Handle("/metrics", promhttp.Handler())
 	}),
-	// Register web server lifecycle hooks for starting/stopping the server
+
+	// Register web server lifecycle hooks
 	fx.Invoke(web.RegisterWebServerHooks),
-	// Invoke the SSE handler's event listener setup explicitly if needed,
-	// but NewSSEHandler already starts the listener goroutine.
-	// fx.Invoke(func(sse *handlers.SSEHandler) { /* SSE Listener already started in New */ }),
 )
 
 // CursorModule manages interaction with the ~/.cursor/mcp.json file.

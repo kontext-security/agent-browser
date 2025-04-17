@@ -129,14 +129,43 @@ builds:
     flags:
       - -trimpath
       - -buildmode=exe
+
+sboms:
+  - id: archive
+    artifacts: archive
+    documents:
+      - "${artifact}.spdx.json"
+  - id: source
+    artifacts: source
+    documents:
+      - "${artifact}.spdx.json"
+signs:
+  - cmd: cosign
+    env:
+      - COSIGN_EXPERIMENTAL=1
+    certificate: "${artifact}.pem"
+    args:
+      - sign-blob
+      - "--output-certificate=${certificate}"
+      - "--output-signature=${signature}"
+      - "${artifact}"
+    artifacts: checksum
+    output: true
+
 brews:
   - name: agent-browser
+    commit_msg_template: "Brew formula update for {{ .ProjectName }} version {{ .Tag }}"
     repository:
       owner: co-browser
       name: homebrew-agent-browser
       token: "{{ .Env.GITHUB_TOKEN }}"
+      branch: goreleaser
       pull_request:
         enabled: true
+        base:
+          owner: co-browser
+          name: homebrew-agent-browser
+          branch: main
     commit_author:
       name: cobrowser
       email: go@cobrowser.xyz
@@ -144,12 +173,18 @@ brews:
     description: "a browser for agents"
 scoops:
  - name: agent-browser
+   commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
    repository:
      owner: co-browser
      name: agent-browser-scoop
      token: "{{ .Env.GITHUB_TOKEN }}"
+     branch: goreleaser
      pull_request:
         enabled: true
+        base:
+          owner: co-browser
+          name: agent-browser-scoop
+          branch: main
    commit_author:
      name: cobrowser
      email: go@cobrowser.xyz

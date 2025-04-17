@@ -40,8 +40,6 @@
            commit: "false"
         - name: install cosign
           uses: sigstore/cosign-installer@main
-          with:
-            cosign-release: 'v3.8.1'
         - name: install Syft
           uses: anchore/sbom-action/download-syft@v0.18.0
 

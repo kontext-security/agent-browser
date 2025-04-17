@@ -1,4 +1,3 @@
-// Package backend provides backend service implementations.
 package backend
 
 import (
@@ -8,7 +7,7 @@ import (
 	"github.com/co-browser/agent-browser/internal/backend/database"
 	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/events"
-	"github.com/co-browser/agent-browser/internal/log" // Import log
+	"github.com/co-browser/agent-browser/internal/log"
 )
 
 // Service defines the interface for backend operations.
@@ -24,26 +23,21 @@ type Service interface {
 
 	// Tool Management
 	ProcessFetchedTools(serverID int64, fetchedTools []models.FetchedTool) (added int, updated int, err error)
-
-	// Other potential methods:
-	// GetTool(id int64) (*models.Tool, error)
-	// ListToolsByServer(serverID int64) ([]models.Tool, error)
-	// UpdateMCPServer(id int64, name, url string) (*models.MCPServer, error) // Recommended for PUT /servers/:id
 }
 
 // Service provides backend operations for managing MCP servers and tools.
 type service struct {
 	db     database.DBInterface
 	bus    events.Bus
-	logger log.Logger // Inject logger
+	logger log.Logger
 }
 
 // NewService creates a new backend service instance.
-func NewService(db database.DBInterface, bus events.Bus, logger log.Logger) Service { // Accept logger
-	return &service{ // Return pointer
+func NewService(db database.DBInterface, bus events.Bus, logger log.Logger) Service {
+	return &service{
 		db:     db,
 		bus:    bus,
-		logger: logger, // Store logger
+		logger: logger,
 	}
 }
 
@@ -136,7 +130,7 @@ func (s *service) GetMCPServer(id int64) (*models.MCPServer, error) {
 }
 
 // ProcessFetchedTools takes a list of tools fetched from a remote server,
-// upserts them into the database, and returns the count of added vs updated tools.
+// upserts them into the database via the DB layer.
 func (s *service) ProcessFetchedTools(serverID int64, fetchedTools []models.FetchedTool) (addedCount int, updatedCount int, err error) {
 	hadError := false
 	for _, ft := range fetchedTools {
@@ -148,30 +142,23 @@ func (s *service) ProcessFetchedTools(serverID int64, fetchedTools []models.Fetc
 			Description:    ft.Description,
 		}
 
-		// Upsert the tool and check if it was added or updated
-		wasAdded, upsertErr := s.db.UpsertTool(tool) // Correctly capture both return values
+		// Upsert the tool
+		upsertErr := s.db.UpsertTool(tool)
 		if upsertErr != nil {
 			s.logger.Error().Err(upsertErr).Str("externalID", ft.ID).Int64("serverID", serverID).Msg("Error upserting tool")
 			hadError = true
 			continue // Continue processing other tools
 		}
-
-		// Increment counts based on the result
-		if wasAdded {
-			addedCount++
-		} else {
-			updatedCount++
-		}
 	}
 
 	if hadError {
-		// Return counts calculated so far, but also signal an error occurred.
+		// Return only the error, counts are removed
 		err = fmt.Errorf("encountered errors while processing fetched tools for server ID %d", serverID)
-		return addedCount, updatedCount, err
+		return 0, 0, err // Return 0 counts, but signal error
 	}
 
-	s.logger.Info().Int("fetched", len(fetchedTools)).Int("added", addedCount).Int("updated", updatedCount).Int64("serverID", serverID).Msg("Processed fetched tools")
-	return addedCount, updatedCount, nil
+	s.logger.Info().Int("fetched", len(fetchedTools)).Int64("serverID", serverID).Msg("Processed fetched tools")
+	return 0, 0, nil // Return 0 counts and nil error on success
 }
 
 // UpdateMCPServerStatus updates the status of an MCP server.
@@ -183,20 +170,10 @@ func (s *service) UpdateMCPServerStatus(id int64, state models.ConnectionState, 
 		return fmt.Errorf("failed to update server status: %w", err)
 	}
 
-	// Publish the status change event - REMOVED - ConnectionManager publishes this now.
-	// s.bus.Publish(events.NewServerStatusChangedEvent(id, state, errStr))
 	s.logger.Debug().Int64("id", id).Str("state", string(state)).Msg("Updated server status in DB (event published by ConnectionManager)")
 
 	// Publish data update event for UI AFTER DB update
 	s.bus.Publish(events.NewServerDataUpdatedEvent())
-
-	// Fetching the updated server is no longer strictly necessary just for publishing the event
-	// updatedServer, getErr := s.db.GetServerByID(id)
-	// if getErr != nil || updatedServer == nil {
-	// 	s.logger.Warn().Err(getErr).Int64("id", id).Msg("Failed to fetch server after status update for event publishing")
-	// } else {
-	// 	s.logger.Debug().Int64("id", id).Str("state", string(state)).Msg("Updated server status")
-	// }
 
 	return nil
 }
@@ -232,7 +209,6 @@ func (s *service) UpdateMCPServer(id int64, name, url string) (*models.MCPServer
 	}
 
 	s.logger.Info().Int64("id", id).Str("newName", name).Str("newURL", url).Msg("Updated MCP Server Details")
-	// s.bus.Publish(events.NewServerUpdatedEvent(*updatedServer)) // TODO: Define and use a ServerUpdatedEvent
 
 	// Publish data update event for UI
 	s.bus.Publish(events.NewServerDataUpdatedEvent())
@@ -311,23 +287,16 @@ func (s *service) HandleToolsUpdated(event events.Event) {
 		Msg("Handling ToolsUpdated event")
 
 	// Process each tool using the DB upsert method
-	addedCount := 0
-	updatedCount := 0
 	hadError := false
 	for _, tool := range toolsEvent.Tools {
 		// Ensure the SourceServerID is set correctly, as the event might have had 0
 		tool.SourceServerID = serverID
 
-		wasAdded, upsertErr := s.db.UpsertTool(tool)
+		upsertErr := s.db.UpsertTool(tool)
 		if upsertErr != nil {
 			s.logger.Error().Err(upsertErr).Str("externalID", tool.ExternalID).Int64("serverID", serverID).Msg("Error upserting tool from ToolsUpdatedEvent")
 			hadError = true
 			continue // Continue processing other tools
-		}
-		if wasAdded {
-			addedCount++
-		} else {
-			updatedCount++
 		}
 	}
 
@@ -337,8 +306,7 @@ func (s *service) HandleToolsUpdated(event events.Event) {
 
 	s.logger.Info().
 		Int64("serverID", serverID).
-		Int("added", addedCount).
-		Int("updated", updatedCount).
+		Int("processedCount", len(toolsEvent.Tools)). // Log total processed instead of added/updated
 		Msg("Finished processing ToolsUpdatedEvent")
 
 	// Publish event to signal completion of DB processing for this server's tools

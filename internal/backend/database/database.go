@@ -24,7 +24,7 @@ type DBInterface interface {
 	UpdateServerDetails(id int64, name, url string) error
 
 	// Tool Management
-	UpsertTool(tool models.Tool) (added bool, err error)
+	UpsertTool(tool models.Tool) error
 	ListTools() ([]models.Tool, error)
 	ListToolsByServerID(serverID int64) ([]models.Tool, error)
 	RemoveToolsByServerID(serverID int64) error
@@ -80,7 +80,7 @@ func (db *DB) ensureSchema() error {
 		name TEXT NOT NULL,
 		description TEXT,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, -- Added this column
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (source_server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE,
 		UNIQUE (source_server_id, external_id)
 	);
@@ -156,7 +156,7 @@ func (db *DB) RemoveServer(id int64) error {
 		return fmt.Errorf("failed to get rows affected for remove server ID %d: %w", id, err)
 	}
 	if rowsAffected == 0 {
-		return fmt.Errorf("server with ID %d not found for removal", id)
+		return nil
 	}
 	return nil
 }
@@ -173,7 +173,6 @@ func (db *DB) UpdateServerStatus(id int64, state models.ConnectionState, lastErr
 
 // UpdateServerDetails updates the name and URL for a server.
 func (db *DB) UpdateServerDetails(id int64, name, url string) error {
-	// Add validation if needed (e.g., check for URL uniqueness if changing)
 	query := `UPDATE mcp_servers SET name = ?, url = ? WHERE id = ?`
 	_, err := db.Exec(query, name, url, id)
 	if err != nil {
@@ -185,46 +184,36 @@ func (db *DB) UpdateServerDetails(id int64, name, url string) error {
 // --- Tool CRUD ---
 
 // UpsertTool inserts a new tool or updates an existing one based on external_id and source_server_id.
-// It returns true if a new row was inserted, false if an existing row was updated.
-func (db *DB) UpsertTool(tool models.Tool) (added bool, err error) {
+func (db *DB) UpsertTool(tool models.Tool) (err error) {
 	tx, err := db.Beginx()
 	if err != nil {
-		return false, fmt.Errorf("failed to begin transaction for upsert tool: %w", err)
+		return fmt.Errorf("failed to begin transaction for upsert tool: %w", err)
 	}
-	// Ensure rollback on error
+	// Ensure rollback on error, commit on success
 	defer func() {
-		if p := recover(); p != nil {
-			_ = tx.Rollback()
-			panic(p) // Re-panic after rollback
-		} else if err != nil {
-			_ = tx.Rollback() // Rollback on normal error
-		} else {
-			err = tx.Commit() // Commit on success
-			if err != nil {
-				err = fmt.Errorf("failed to commit transaction for upsert tool: %w", err)
+		if err != nil {
+			// Rollback only if the error is not nil on exit
+			if rbErr := tx.Rollback(); rbErr != nil {
+				// Log or wrap the rollback error if necessary, but prioritize the original error
+				fmt.Printf("ERROR: Failed to rollback transaction after error: %v (original error: %v)\n", rbErr, err)
 			}
+			return // Keep the original error
+		}
+		// Commit if err is nil
+		err = tx.Commit()
+		if err != nil {
+			err = fmt.Errorf("failed to commit transaction for upsert tool: %w", err)
 		}
 	}()
 
-	// 1. Check if the tool already exists
-	var exists int
-	checkQuery := `SELECT COUNT(*) FROM tools WHERE external_id = ? AND source_server_id = ?`
-	err = tx.Get(&exists, checkQuery, tool.ExternalID, tool.SourceServerID)
-	if err != nil && err != sql.ErrNoRows { // Allow ErrNoRows here, though count should return 0
-		err = fmt.Errorf("failed to check tool existence: %w", err)
-		return // Defer will rollback
-	}
-
-	added = (exists == 0)
-
-	// 2. Perform the UPSERT
+	// Perform the UPSERT
 	upsertQuery := `
 		INSERT INTO tools (external_id, source_server_id, name, description, created_at, updated_at)
-        VALUES (:external_id, :source_server_id, :name, :description, :created_at, :updated_at)
-        ON CONFLICT(external_id, source_server_id) DO UPDATE SET
-            name = excluded.name,
-            description = excluded.description,
-            updated_at = excluded.updated_at
+		VALUES (:external_id, :source_server_id, :name, :description, :created_at, :updated_at)
+		ON CONFLICT(external_id, source_server_id) DO UPDATE SET
+			name = excluded.name,
+			description = excluded.description,
+			updated_at = excluded.updated_at
 	`
 	now := time.Now().UTC()
 	tool.CreatedAt = now // Set creation time (only used on INSERT)
@@ -245,8 +234,8 @@ func (db *DB) UpsertTool(tool models.Tool) (added bool, err error) {
 		return // Defer will rollback
 	}
 
-	// Defer will commit if err is nil
-	return added, err
+	// Defer handles commit/rollback
+	return err
 }
 
 // ListTools retrieves all tools from the database.

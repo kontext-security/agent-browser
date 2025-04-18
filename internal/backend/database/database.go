@@ -12,6 +12,11 @@ import (
 	_ "github.com/mattn/go-sqlite3" // SQLite driver
 )
 
+// Config holds database configuration options
+type Config struct {
+	Path string // Database file path
+}
+
 // DBInterface defines the operations for interacting with the database.
 type DBInterface interface {
 	// Server Management

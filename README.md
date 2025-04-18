@@ -179,13 +179,3 @@ The application will be available at `http://localhost:8080`.
 ## Support
 
 For issues or inquiries: [cobrowser.xyz](https://cobrowser.xyz)
-
-## Star History
-
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=co-browser/agent-browser&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=co-browser/agent-browser&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=co-browser/agent-browser&type=Date" />
-  </picture>
-</div>

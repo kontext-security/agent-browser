@@ -1,0 +1,22 @@
+package components
+
+type LinkProps struct {
+	Name  string
+	Href  templ.SafeURL
+	Class templ.CSSClass
+}
+
+css link() {
+	text-decoration: none;
+	text-transform: none;
+	color: inherit;
+	background-color: #007bff;
+	color: white;
+	padding: 4px 20px;
+	border-radius: 4px;
+	display: block;
+}
+
+templ Link(props LinkProps) {
+	<a class={ link(), props.Class } href={ props.Href }>{ props.Name }</a>
+}

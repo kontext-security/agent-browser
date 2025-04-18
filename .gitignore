@@ -34,3 +34,7 @@
 
 # Binaries and build artifacts
 out/
+
+# Database files
+agent-browser.db-journal
+agent-browser

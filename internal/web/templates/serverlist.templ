@@ -1,0 +1,118 @@
+package templates
+
+import (
+	"fmt"
+	"github.com/co-browser/agent-browser/internal/backend/models"
+	// "github.com/a-h/templ" // Removed this import - templ functions are implicitly available
+)
+
+// formatOptionalError is a helper function needed by the components below.
+// It needs to be defined in a standard Go file within the same package
+// or copied here if not already accessible.
+// Assuming it exists elsewhere in the 'templates' package or is added:
+/*
+func formatOptionalError(err *string) string {
+	if err != nil {
+		return *err
+	}
+	return ""
+}
+*/
+
+// --- Server List Component ---
+templ ServerListComponent(servers []models.MCPServer) {
+	<div id="server-list-container" class="overflow-x-auto mt-6 mb-6 ">
+		// Add the title for the server list here
+		<h3 class="text-lg font-medium mb-3">Connected MCP Servers</h3>
+		// Use DaisyUI table styles
+		<table class="table table-zebra w-full shadow-md">
+			<thead>
+				<tr class="bg-base-200">
+					<th>Name</th>
+					<th>URL</th>
+					<th>Status</th>
+					<th class="hidden md:table-cell">Last Error</th> // Hide on small screens
+					<th class="text-right">Actions</th>
+				</tr>
+			</thead>
+			<tbody
+				id="server-list-body"
+				hx-trigger="sse:refresh-list from:body"
+				hx-get="/api/mcp/servers/list-fragment"
+				hx-swap="innerHTML"
+				hx-indicator="#list-loading-indicator"
+			>
+				// Initial render of the list body
+				@ServerListBodyComponent(servers)
+			</tbody>
+		</table>
+		// Styled loading indicator (hidden by default)
+		<div id="list-loading-indicator" class="htmx-indicator text-center p-4">
+			<span class="loading loading-lg loading-spinner text-primary"></span>
+		</div>
+	</div>
+}
+
+// --- Server Row Component ---
+templ ServerRowComponent(server models.MCPServer) {
+	<tr id={ fmt.Sprintf("server-row-%d", server.ID) } class="hover">
+		<td class="font-medium align-middle">{ server.Name }</td>
+		<td class="align-middle"><a href={ templ.URL(server.URL) } target="_blank" class="link link-primary link-hover text-sm">{ server.URL }</a></td>
+		<td class="align-middle">
+			// Use DaisyUI badges with consistent size
+			<span id={ fmt.Sprintf("server-status-%d", server.ID) }>
+				switch server.ConnectionState {
+					case models.ConnectionStateConnected:
+						<div class="badge badge-success gap-2">
+							<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"></path></svg>
+							{ string(server.ConnectionState) }
+						</div>
+					case models.ConnectionStateConnecting:
+						<div class="badge badge-info gap-2">
+							<span class="loading loading-ring loading-xs"></span>
+							{ string(server.ConnectionState) }
+						</div>
+					case models.ConnectionStateFailed:
+						<div class="badge badge-error gap-2">
+							<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"></path></svg>
+							{ string(server.ConnectionState) }
+						</div>
+					case models.ConnectionStateDisconnected:
+						<div class="badge badge-ghost gap-2">
+							<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636"></path></svg>
+							{ string(server.ConnectionState) }
+						</div>
+					default:
+						<div class="badge gap-2">{ string(server.ConnectionState) }</div>
+				}
+			</span>
+		</td>
+		// Apply align-middle and adjust tooltip styling
+		<td class="hidden md:table-cell max-w-xs truncate text-error text-xs tooltip tooltip-error tooltip-bottom align-middle" data-tip={ formatOptionalError(server.LastError) } id={ fmt.Sprintf("server-error-%d", server.ID) }>{ formatOptionalError(server.LastError) }</td>
+		<td class="text-right align-middle">
+			// Make remove button smaller and potentially icon-only on small screens
+			<button
+				class="btn btn-ghost btn-xs text-error"
+				title="Remove Server"
+				hx-delete={ fmt.Sprintf("/api/mcp/servers/%d", server.ID) }
+				hx-confirm={ fmt.Sprintf("Are you sure you want to remove server '%s'?", server.Name) }
+				hx-indicator={ fmt.Sprintf("#remove-indicator-%d", server.ID) }
+			>
+				// Icon for remove
+				<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"></path></svg>
+				<span id={ fmt.Sprintf("remove-indicator-%d", server.ID) } class="loading loading-spinner loading-xs htmx-indicator"></span>
+			</button>
+		</td>
+	</tr>
+}
+
+// --- Server List Body Component ---
+// Renders only the table rows - used for initial render and HTMX fragment swap
+templ ServerListBodyComponent(servers []models.MCPServer) {
+	if len(servers) == 0 {
+		<tr><td colspan="5" class="text-center italic p-4">No servers configured. Add one below.</td></tr>
+	}
+	for _, server := range servers {
+		@ServerRowComponent(server)
+	}
+}

@@ -11,6 +11,8 @@ import (
 	"github.com/co-browser/agent-browser/internal/backend"
 	"github.com/co-browser/agent-browser/internal/backend/models"
 	"github.com/co-browser/agent-browser/internal/log"
+	"github.com/co-browser/agent-browser/internal/web/templates"
+	"github.com/co-browser/agent-browser/internal/web/templates/components"
 	// "github.com/gorilla/mux" // Example: Assuming a router like gorilla/mux for path params
 )
 
@@ -42,14 +44,17 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	mux.HandleFunc("POST /api/mcp/servers", h.AddMCPServer)
 	mux.HandleFunc("GET /api/mcp/servers", h.ListMCPServers)
 
+	// Add route for the list body fragment
+	mux.HandleFunc("GET /api/mcp/servers/list-fragment", h.ListMCPServersFragment)
+
 	// Server-specific endpoints (using path parameters)
 	// For GET requests on server details, tools
 	mux.HandleFunc("GET /api/mcp/servers/", h.routeServerGetRequests)
 
-	// For PUT requests (update server)
-	mux.HandleFunc("PUT /api/mcp/servers/", h.routeServerPutRequests)
+	// For update requests (update server)
+	mux.HandleFunc("POST /api/mcp/servers/update/", h.routeServerUpdateRequests)
 
-	// For DELETE requests (remove server)
+	// For delete requests (remove server)
 	mux.HandleFunc("DELETE /api/mcp/servers/", h.routeServerDeleteRequests)
 
 	// For POST requests (rediscover tools)
@@ -63,9 +68,6 @@ func (h *APIHandlers) RegisterRoutes(mux *http.ServeMux /* or other router type 
 	mux.HandleFunc("GET /api/docs/openapi.yaml", h.ServeOpenAPISpec)
 	mux.HandleFunc("GET /api/docs", h.ServeSwaggerUI)
 	mux.HandleFunc("GET /api/docs/", h.ServeSwaggerUI)
-
-	// Root handler
-	mux.HandleFunc("/", h.rootHandler)
 }
 
 // HealthCheck handles GET /api/health
@@ -75,20 +77,10 @@ func (h *APIHandlers) HealthCheck(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
-// rootHandler handles the root path
-func (h *APIHandlers) rootHandler(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("Agent Browser Backend Running\n"))
-}
-
 // routeServerGetRequests handles GET requests for server-specific paths and routes to appropriate handlers
 func (h *APIHandlers) routeServerGetRequests(w http.ResponseWriter, r *http.Request) {
 	// Extract server ID and subpath
-	serverID, subpath, err := parseServerPath(r.URL.Path)
+	serverID, subpath, err := parseServerPath(r.URL.Path, "/api/mcp/servers/")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -110,7 +102,7 @@ func (h *APIHandlers) routeServerGetRequests(w http.ResponseWriter, r *http.Requ
 // routeServerPostRequests handles POST requests for server-specific paths and routes to appropriate handlers
 func (h *APIHandlers) routeServerPostRequests(w http.ResponseWriter, r *http.Request) {
 	// Extract server ID and subpath
-	serverID, subpath, err := parseServerPath(r.URL.Path)
+	serverID, subpath, err := parseServerPath(r.URL.Path, "/api/mcp/servers/")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -129,9 +121,9 @@ func (h *APIHandlers) routeServerPostRequests(w http.ResponseWriter, r *http.Req
 	}
 }
 
-// routeServerPutRequests handles PUT requests for server-specific paths
-func (h *APIHandlers) routeServerPutRequests(w http.ResponseWriter, r *http.Request) {
-	serverID, subpath, err := parseServerPath(r.URL.Path)
+// routeServerUpdateRequests handles PUT requests for server-specific paths
+func (h *APIHandlers) routeServerUpdateRequests(w http.ResponseWriter, r *http.Request) {
+	serverID, subpath, err := parseServerPath(r.URL.Path, "/api/mcp/servers/update/")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -139,10 +131,10 @@ func (h *APIHandlers) routeServerPutRequests(w http.ResponseWriter, r *http.Requ
 
 	switch subpath {
 	case "":
-		// PUT /api/mcp/servers/:id - Update server name/url
+		// POST /api/mcp/servers/update/:id - Update server name/url
 		h.UpdateMCPServer(w, r, serverID)
 	case "status":
-		// PUT /api/mcp/servers/:id/status - Update server connection status
+		// POST /api/mcp/servers/update/:id/status - Update server connection status
 		h.UpdateMCPServerStatus(w, r, serverID)
 	default:
 		http.NotFound(w, r)
@@ -151,7 +143,8 @@ func (h *APIHandlers) routeServerPutRequests(w http.ResponseWriter, r *http.Requ
 
 // routeServerDeleteRequests handles DELETE requests for server-specific paths (Recommended structure)
 func (h *APIHandlers) routeServerDeleteRequests(w http.ResponseWriter, r *http.Request) {
-	serverID, subpath, err := parseServerPath(r.URL.Path)
+	// Update prefix to match the new route pattern
+	serverID, subpath, err := parseServerPath(r.URL.Path, "/api/mcp/servers/")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -168,9 +161,9 @@ func (h *APIHandlers) routeServerDeleteRequests(w http.ResponseWriter, r *http.R
 
 // parseServerPath extracts the server ID and subpath from a URL path
 // Returns serverID, subpath, error
-func parseServerPath(path string) (int64, string, error) {
-	// Extract path after /api/mcp/servers/
-	path = path[len("/api/mcp/servers/"):]
+func parseServerPath(path string, prefix string) (int64, string, error) {
+	// Extract path after prefix
+	path = path[len(prefix):]
 
 	// Split the remaining path
 	parts := splitPath(path)
@@ -195,45 +188,61 @@ func parseServerPath(path string) (int64, string, error) {
 
 // --- MCP Server Handlers ---
 
-type addServerRequest struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-}
-
 // AddMCPServer handles POST /api/mcp/servers
 func (h *APIHandlers) AddMCPServer(w http.ResponseWriter, r *http.Request) {
-	var req addServerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+	// Parse form data
+	if err := r.ParseForm(); err != nil {
+		h.logger.Error().Err(err).Msg("Failed to parse form data")
+		w.WriteHeader(http.StatusBadRequest)
+		// Use components package directly
+		if renderErr := components.AddServerErrorFeedback("Form parse error").Render(r.Context(), w); renderErr != nil {
+			h.logger.Error().Err(renderErr).Msg("Failed to render error feedback component")
+		}
 		return
 	}
 
-	if req.Name == "" || req.URL == "" {
-		http.Error(w, "Server name and URL are required", http.StatusBadRequest)
+	name := r.FormValue("name")
+	url := r.FormValue("url")
+
+	if name == "" || url == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		// Use components package directly
+		if renderErr := components.AddServerErrorFeedback("Missing name or url").Render(r.Context(), w); renderErr != nil {
+			h.logger.Error().Err(renderErr).Msg("Failed to render error feedback component")
+		}
 		return
 	}
 
-	newServer, err := h.backendService.AddMCPServer(req.Name, req.URL)
+	server, err := h.backendService.AddMCPServer(name, url)
 	if err != nil {
 		h.logger.Error().Err(err).Msg("Error adding MCP server via API")
-		// TODO: Check error type for user-friendly messages (e.g., duplicate URL)
-		if err.Error() == fmt.Sprintf("MCP server with URL '%s' already exists", req.URL) {
-			http.Error(w, err.Error(), http.StatusConflict) // 409 Conflict
-			return
+		errorMsg := "Internal server error adding server"
+		statusCode := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "already exists") {
+			statusCode = http.StatusBadRequest
+			errorMsg = fmt.Sprintf("Server with URL '%s' already exists", url)
 		}
-		http.Error(w, fmt.Sprintf("Failed to add server: %v", err), http.StatusInternalServerError)
+		w.WriteHeader(statusCode)
+		// Use components package directly
+		if renderErr := components.AddServerErrorFeedback(errorMsg).Render(r.Context(), w); renderErr != nil {
+			h.logger.Error().Err(renderErr).Msg("Failed to render error feedback component")
+		}
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated) // 201 Created
-	if err := json.NewEncoder(w).Encode(newServer); err != nil {
-		h.logger.Error().Err(err).Msg("Error encoding added server response")
-		// Header already sent, can't change status code
+	// Success: Return success alert fragment for the feedback div
+	w.WriteHeader(http.StatusOK)
+	// Send HX-Trigger to reset form after successful request (Optional - requires JS listener)
+	// w.Header().Set("HX-Trigger", "resetAddForm")
+	// Use components package directly
+	// Also check error on success feedback rendering
+	if renderErr := components.AddServerSuccessFeedback(server.Name).Render(r.Context(), w); renderErr != nil {
+		h.logger.Error().Err(renderErr).Msg("Failed to render success feedback component")
 	}
+	// SSE refresh will handle list update separately
 }
 
-// ListMCPServers handles GET /api/mcp/servers
+// ListMCPServers handles GET /api/mcp/servers - Returns full JSON
 func (h *APIHandlers) ListMCPServers(w http.ResponseWriter, _ *http.Request) {
 	servers, err := h.backendService.ListMCPServers()
 	if err != nil {
@@ -245,7 +254,27 @@ func (h *APIHandlers) ListMCPServers(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(servers); err != nil {
 		h.logger.Error().Err(err).Msg("Error encoding server list response")
-		// Header already sent
+	}
+}
+
+// ListMCPServersFragment handles GET /api/mcp/servers/list-fragment - Returns HTML fragment
+func (h *APIHandlers) ListMCPServersFragment(w http.ResponseWriter, r *http.Request) {
+	servers, err := h.backendService.ListMCPServers()
+	if err != nil {
+		h.logger.Error().Err(err).Msg("Error listing MCP servers for fragment")
+		w.WriteHeader(http.StatusInternalServerError)
+		// Use components package directly for error feedback, and check error
+		if renderErr := components.AddServerErrorFeedback("Failed to load server list").Render(r.Context(), w); renderErr != nil {
+			h.logger.Error().Err(renderErr).Msg("Failed to render error feedback in list fragment")
+		}
+		return
+	}
+
+	// Set content type to HTML
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Render the list body component directly using parent templates package, and check error
+	if renderErr := templates.ServerListBodyComponent(servers).Render(r.Context(), w); renderErr != nil {
+		h.logger.Error().Err(renderErr).Msg("Failed to render server list body component")
 	}
 }
 
@@ -329,20 +358,23 @@ func (h *APIHandlers) UpdateMCPServer(w http.ResponseWriter, r *http.Request, se
 
 // RemoveMCPServer handles DELETE /api/mcp/servers/:id
 func (h *APIHandlers) RemoveMCPServer(w http.ResponseWriter, r *http.Request, serverID int64) {
-	// ID is now parsed in routeServerDeleteRequests
 	err := h.backendService.RemoveMCPServer(serverID)
 	if err != nil {
-		h.logger.Error().Err(err).Int64("serverId", serverID).Msg("Error removing MCP server via API")
-		// Check if error is "not found" vs other internal errors
-		if strings.Contains(err.Error(), "not found") { // Basic check
-			http.Error(w, err.Error(), http.StatusNotFound)
+		h.logger.Error().Err(err).Int64("serverID", serverID).Msg("Error removing MCP server via API")
+		// Return error response for HTMX
+		if strings.Contains(err.Error(), "not found") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(fmt.Sprintf("Server with ID %d not found", serverID)))
 		} else {
-			http.Error(w, "Failed to remove server", http.StatusInternalServerError)
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("Internal server error removing server"))
 		}
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent) // 204 No Content on successful delete
+	// Success: Return 200 OK. List update will happen via SSE.
+	w.WriteHeader(http.StatusOK)
+	// No body needed
 }
 
 // --- Tool Management Handlers ---

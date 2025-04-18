@@ -1,0 +1,17 @@
+package components
+
+type ButtonProps struct {
+	Label string
+	Type  string
+	Class templ.CSSClass
+}
+
+css buttonElement() {
+	cursor: pointer;
+}
+
+templ Button(props ButtonProps) {
+	<button class={ buttonElement(), props.Class } type={ props.Type }>
+		{ props.Label }
+	</button>
+}

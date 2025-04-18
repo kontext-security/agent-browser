@@ -288,13 +288,9 @@ func TestUpsertTool(t *testing.T) {
 	}
 
 	// 1. Insert
-	// Capture both return values
-	added, err := db.UpsertTool(tool1)
+	err = db.UpsertTool(tool1)
 	if err != nil {
 		t.Fatalf("UpsertTool (insert) failed: %v", err)
-	}
-	if !added {
-		t.Error("UpsertTool (insert) should have returned added=true")
 	}
 
 	// Verify insert by listing
@@ -334,13 +330,9 @@ func TestUpsertTool(t *testing.T) {
 		Description:    "Does awesome things better", // Changed description
 	}
 
-	// Capture both return values
-	added, err = db.UpsertTool(updatedTool1)
+	err = db.UpsertTool(updatedTool1)
 	if err != nil {
 		t.Fatalf("UpsertTool (update) failed: %v", err)
-	}
-	if added {
-		t.Error("UpsertTool (update) should have returned added=false")
 	}
 
 	// Verify update
@@ -380,8 +372,7 @@ func TestUpsertTool_UniqueConstraint(t *testing.T) {
 	}
 
 	// Add tool for server 1
-	// Capture both return values (using _)
-	_, err := db.UpsertTool(tool)
+	err := db.UpsertTool(tool)
 	if err != nil {
 		t.Fatalf("UpsertTool for server 1 failed: %v", err)
 	}
@@ -389,8 +380,7 @@ func TestUpsertTool_UniqueConstraint(t *testing.T) {
 	// Add tool with same ExternalID but for server 2 (should succeed)
 	tool.SourceServerID = serverID2
 	tool.Description = "From Server 2"
-	// Capture both return values (using _)
-	_, err = db.UpsertTool(tool)
+	err = db.UpsertTool(tool)
 	if err != nil {
 		t.Fatalf("UpsertTool for server 2 with same external ID failed: %v", err)
 	}
@@ -423,15 +413,13 @@ func TestListTools(t *testing.T) {
 	}
 
 	for _, tool := range toolsS1 {
-		// Capture both return values (using _)
-		_, err := db.UpsertTool(tool)
+		err := db.UpsertTool(tool)
 		if err != nil {
 			t.Fatalf("UpsertTool failed: %v", err)
 		}
 	}
 	for _, tool := range toolsS2 {
-		// Capture both return values (using _)
-		_, err := db.UpsertTool(tool)
+		err := db.UpsertTool(tool)
 		if err != nil {
 			t.Fatalf("UpsertTool failed: %v", err)
 		}
@@ -483,14 +471,13 @@ func TestRemoveToolsByServerID(t *testing.T) {
 	servID2, _ := db.AddServer("S2", "http://s2.keep")
 
 	// Capture both return values (using _)
-	_, err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
+	err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
 
 	// Add a tool for server 2 as well
-	// Capture both return values (using _)
-	_, err = db.UpsertTool(models.Tool{ExternalID: "t2b", SourceServerID: servID2, Name: "Tool B2"})
+	err = db.UpsertTool(models.Tool{ExternalID: "t2b", SourceServerID: servID2, Name: "Tool B2"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
@@ -524,17 +511,17 @@ func TestForeignKey_CascadeDelete(t *testing.T) {
 	servID2, _ := db.AddServer("ServerToKeep", "http://s2.keep.me")
 
 	// Capture both return values (using _)
-	_, err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
+	err := db.UpsertTool(models.Tool{ExternalID: "t1a", SourceServerID: servID1, Name: "Tool A1"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
 	// Capture both return values (using _)
-	_, err = db.UpsertTool(models.Tool{ExternalID: "t1b", SourceServerID: servID1, Name: "Tool B1"})
+	err = db.UpsertTool(models.Tool{ExternalID: "t1b", SourceServerID: servID1, Name: "Tool B1"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}
 	// Capture both return values (using _)
-	_, err = db.UpsertTool(models.Tool{ExternalID: "t2a", SourceServerID: servID2, Name: "Tool A2"})
+	err = db.UpsertTool(models.Tool{ExternalID: "t2a", SourceServerID: servID2, Name: "Tool A2"})
 	if err != nil {
 		t.Fatalf("UpsertTool failed: %v", err)
 	}

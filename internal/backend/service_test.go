@@ -151,9 +151,9 @@ func (m *mockDatabase) UpdateServerDetails(id int64, name, url string) error {
 }
 
 // UpsertTool matches the DBInterface signature
-func (m *mockDatabase) UpsertTool(tool models.Tool) (added bool, err error) {
+func (m *mockDatabase) UpsertTool(tool models.Tool) error {
 	if m.upsertToolError != nil {
-		return false, m.upsertToolError
+		return m.upsertToolError
 	}
 	serverTools := m.tools[tool.SourceServerID]
 	foundIdx := -1
@@ -170,7 +170,7 @@ func (m *mockDatabase) UpsertTool(tool models.Tool) (added bool, err error) {
 
 	if foundIdx != -1 {
 		m.tools[tool.SourceServerID] = serverTools // Update slice in map
-		return false, nil                          // Updated existing
+		return nil                                 // Removed false return (Updated existing)
 	} else {
 		newTool := tool
 		newTool.ID = m.nextToolID
@@ -178,7 +178,7 @@ func (m *mockDatabase) UpsertTool(tool models.Tool) (added bool, err error) {
 		newTool.CreatedAt = now
 		newTool.UpdatedAt = now // Use UpdatedAt
 		m.tools[tool.SourceServerID] = append(serverTools, newTool)
-		return true, nil // Added new
+		return nil // Removed true return (Added new)
 	}
 }
 
@@ -385,14 +385,11 @@ func TestService_ProcessFetchedTools(t *testing.T) {
 	s := *sPtr
 	serverID, _ := mockDB.AddServer("ProcessServer", "p.url")
 	fetched := []models.FetchedTool{{ID: "ext-1", Name: "Tool One", Description: "Desc One"}, {ID: "ext-2", Name: "Tool Two", Description: "Desc Two"}}
-	added, updated, err := s.ProcessFetchedTools(serverID, fetched)
+	_, _, err := s.ProcessFetchedTools(serverID, fetched)
 	if err != nil {
 		t.Fatalf("ProcessFetchedTools (initial) failed: %v", err)
 	}
-	// Check counts based on mock UpsertTool return
-	if added != 2 || updated != 0 {
-		t.Logf("Note: Mock UpsertTool always reports added=true on first insert. Got added=%d, updated=%d", added, updated)
-	}
+
 	tools, _ := mockDB.ListToolsByServerID(serverID)
 	if len(tools) != 2 {
 		t.Fatalf("Expected 2 tools in mock DB after process, got %d", len(tools))
@@ -408,14 +405,11 @@ func TestService_ProcessFetchedTools(t *testing.T) {
 		t.Errorf("Tool 'ext-1' not found or has wrong name in mock DB after process. Tools: %+v", tools)
 	}
 	fetchedUpdate := []models.FetchedTool{{ID: "ext-1", Name: "Tool One v2", Description: "Desc One Updated"}, {ID: "ext-3", Name: "Tool Three", Description: "Desc Three"}}
-	added, updated, err = s.ProcessFetchedTools(serverID, fetchedUpdate)
+	_, _, err = s.ProcessFetchedTools(serverID, fetchedUpdate)
 	if err != nil {
 		t.Fatalf("ProcessFetchedTools (update) failed: %v", err)
 	}
-	// Check counts based on mock UpsertTool return (1 update, 1 add)
-	if added != 1 || updated != 1 {
-		t.Logf("Note: Mock UpsertTool reports counts based on its simple logic. Got added=%d, updated=%d", added, updated)
-	}
+
 	tools, _ = mockDB.ListToolsByServerID(serverID)
 	if len(tools) != 3 {
 		t.Fatalf("Expected 3 tools in mock DB after update process, got %d. Tools: %+v", len(tools), tools)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	mcpclient "github.com/co-browser/agent-browser/internal/mcp/client"
+	"github.com/co-browser/agent-browser/internal/mcp/tools"
 	"github.com/google/go-cmp/cmp"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -31,7 +32,7 @@ func TestMCPIntegration_HelloWorld(t *testing.T) {
 			mcp.Description("Name of the person to greet"),
 		),
 	)
-	mcpServer.AddTool(helloTool, helloHandler) // Use the real handler from server.go
+	mcpServer.AddTool(helloTool, tools.HelloHandler) // Use the HelloHandler from tools package
 
 	sseServer := server.NewSSEServer(mcpServer)
 

@@ -83,7 +83,7 @@ This project uses Go modules and follows a standard Go project layout:
 
     This will compile the application into the `out/` directory and start the server (defaulting to `localhost:8080`).
 
-2. **Access the UI (Placeholder):** Open your browser to `http://localhost:8080/ui`.
+2. **Access the UI (Placeholder):** Open your browser to `http://localhost:8080`.
 
 ## API Documentation
 

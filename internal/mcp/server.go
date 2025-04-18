@@ -4,6 +4,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/co-browser/agent-browser/internal/events"
 	"github.com/co-browser/agent-browser/internal/log"
@@ -78,7 +79,10 @@ func NewMCPComponents(p MCPParams) (MCPResult, error) {
 	mcpServer.AddTool(tool, tools.HelloHandler)
 
 	// Create SSE server
-	sseServer := server.NewSSEServer(mcpServer)
+	sseServer := server.NewSSEServer(mcpServer,
+		server.WithKeepAlive(true),                   // Enable keep-alive to prevent client timeout
+		server.WithKeepAliveInterval(15*time.Second), // Send ping every 15 seconds
+	)
 
 	return MCPResult{
 		Server:      mcpServer,

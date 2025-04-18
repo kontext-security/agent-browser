@@ -157,14 +157,14 @@ brews:
   - name: agent-browser
     commit_msg_template: "Brew formula update for {{ .ProjectName }} version {{ .Tag }}"
     repository:
-      owner: co-browser
+      owner: cob-packages
       name: homebrew-agent-browser
       token: "{{ .Env.GITHUB_TOKEN }}"
       branch: goreleaser
       pull_request:
         enabled: true
         base:
-          owner: co-browser
+          owner: cob-packages
           name: homebrew-agent-browser
           branch: main
     commit_author:
@@ -176,14 +176,14 @@ scoops:
  - name: agent-browser
    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
    repository:
-     owner: co-browser
+     owner: cob-packages
      name: agent-browser-scoop
      token: "{{ .Env.GITHUB_TOKEN }}"
      branch: goreleaser
      pull_request:
         enabled: true
         base:
-          owner: co-browser
+          owner: cob-packages
           name: agent-browser-scoop
           branch: main
    commit_author:

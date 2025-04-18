@@ -149,8 +149,7 @@ func (w *SSEMCPClientWrapper) monitorErrors(ctx context.Context) {
 			if w.checkConnection(ctx) {
 				successfulChecks++
 			} else {
-				successfulChecks = 0
-				// Reset to faster health check interval on failure
+				// Reset health check interval on failure and trigger reconnect
 				w.healthCheckInterval = 1 * time.Second
 				ticker.Reset(w.healthCheckInterval)
 

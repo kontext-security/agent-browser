@@ -5,22 +5,49 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/co-browser/agent-browser/internal/log"
 	mcpclient "github.com/co-browser/agent-browser/internal/mcp/client"
 	"github.com/co-browser/agent-browser/internal/mcp/config"
+	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
+)
+
+// ConnectionState tracks the lifecycle state of a connection
+type ConnectionState int32
+
+const (
+	ConnectionStateIdle ConnectionState = iota
+	ConnectionStateConnecting
+	ConnectionStateConnected
+	ConnectionStateDisconnecting
+	ConnectionStateDisconnected
+	ConnectionStateFailed
 )
 
 // MCPConnection represents a connection to a remote MCP server
 type MCPConnection struct {
-	Client *mcpclient.SSEMCPClient
-	URL    string
-	Ctx    context.Context
-	Cancel context.CancelFunc
-	Tools  []mcp.Tool
-	mu     sync.RWMutex
+	Client       *client.SSEMCPClient // Use original client type for compatibility
+	URL          string
+	Ctx          context.Context
+	Cancel       context.CancelFunc
+	Tools        []mcp.Tool
+	mu           sync.RWMutex
+	state        atomic.Int32
+	EnhancedMode bool                           // Whether this connection uses the enhanced client wrapper
+	wrapper      *mcpclient.SSEMCPClientWrapper // Store wrapper if using enhanced mode
+}
+
+// State gets the current connection state
+func (c *MCPConnection) State() ConnectionState {
+	return ConnectionState(c.state.Load())
+}
+
+// SetState sets the connection state atomically
+func (c *MCPConnection) SetState(state ConnectionState) {
+	c.state.Store(int32(state))
 }
 
 // GetTools returns the tools list in a thread-safe way
@@ -41,40 +68,116 @@ func ConnectToRemoteServer(ctx context.Context, logger log.Logger, remote config
 	existingConn, alreadyConnected := RemoteConnections[remote.URL]
 	ConnectionsMutex.RUnlock()
 
-	if alreadyConnected && existingConn.Ctx != nil && existingConn.Ctx.Err() == nil {
-		// Verify connection is actually healthy before reusing
-		if existingConn.Client != nil {
-			checkCtx, checkCancel := context.WithTimeout(existingConn.Ctx, 3*time.Second)
-			toolsRequest := mcp.ListToolsRequest{}
-			_, err := existingConn.Client.ListTools(checkCtx, toolsRequest)
-			checkCancel()
-			if err == nil {
-				logger.Debug().Str("url", remote.URL).Msg("Reusing existing healthy connection")
-				return existingConn, nil
+	if alreadyConnected && existingConn != nil {
+		// If there's a valid existing connection
+		if existingConn.Ctx != nil && existingConn.Ctx.Err() == nil {
+			// Check if it's in a connecting or connected state
+			state := existingConn.State()
+			if state == ConnectionStateConnecting || state == ConnectionStateConnected {
+				// Verify connection is actually healthy before reusing
+				if existingConn.Client != nil {
+					checkCtx, checkCancel := context.WithTimeout(existingConn.Ctx, 3*time.Second)
+					toolsRequest := mcp.ListToolsRequest{}
+					_, err := existingConn.Client.ListTools(checkCtx, toolsRequest)
+					checkCancel()
+					if err == nil {
+						logger.Debug().Str("url", remote.URL).Msg("Reusing existing healthy connection")
+						return existingConn, nil
+					}
+					logger.Warn().Err(err).Str("url", remote.URL).Msg("Existing connection found but failed health check, proceeding to reconnect.")
+				}
+			} else {
+				logger.Debug().
+					Str("url", remote.URL).
+					Int32("state", int32(state)).
+					Msg("Existing connection is in an invalid state for reuse")
 			}
-			logger.Warn().Err(err).Str("url", remote.URL).Msg("Existing connection found but failed health check, proceeding to reconnect.")
+		}
+
+		// Mark existing connection for cleanup
+		if existingConn.State() != ConnectionStateDisconnecting && existingConn.State() != ConnectionStateDisconnected {
+			existingConn.SetState(ConnectionStateDisconnecting)
+			if existingConn.Cancel != nil {
+				logger.Debug().Str("url", remote.URL).Msg("Cancelling existing connection before reconnect attempt")
+				existingConn.Cancel()
+			}
+			// Short delay to allow clean shutdown
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
 
-	// Create new connection
-	logger.Debug().Str("url", remote.URL).Msg("Creating new MCP client")
-	mcpClient, err := mcpclient.NewSSEMCPClient(remote.URL)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create client for %s: %w", remote.URL, err)
+	// Create new connection context
+	connCtx, baseCancel := context.WithCancel(ctx)
+
+	// Create new enhanced client with callbacks
+	logger.Debug().Str("url", remote.URL).Msg("Creating new enhanced MCP client")
+
+	var basicClient *client.SSEMCPClient
+	var enhancedWrapper *mcpclient.SSEMCPClientWrapper
+	var err error
+	var enhancedMode bool
+
+	// Define error and close callbacks
+	onError := func(err error) {
+		logger.Warn().Err(err).Str("url", remote.URL).Msg("Enhanced client detected connection error")
+		baseCancel() // Trigger immediate reconnect on error
 	}
 
-	// Create connection context
-	connCtx, baseCancel := context.WithCancel(ctx)
-	cancel := func() {
-		logger.Warn().Str("url", remote.URL).Msgf("Cancelling connection context")
-		baseCancel()
+	onClose := func() {
+		logger.Debug().Str("url", remote.URL).Msg("Enhanced client detected connection close")
 	}
+
+	// Try to create an enhanced client first
+	enhancedWrapper, err = mcpclient.NewEnhancedMCPClient(remote.URL, logger, onError, onClose)
+	if err != nil {
+		logger.Warn().Err(err).Str("url", remote.URL).Msg("Failed to create enhanced client, falling back to basic client")
+
+		// Fall back to basic client
+		basicClient, err = mcpclient.NewSSEMCPClient(remote.URL)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create client for %s: %w", remote.URL, err)
+		}
+		enhancedMode = false
+	} else {
+		basicClient = enhancedWrapper.SSEMCPClient
+		enhancedMode = true
+	}
+
+	// Initialize new connection object
+	newConn := &MCPConnection{
+		Client:       basicClient,
+		URL:          remote.URL,
+		Ctx:          connCtx,
+		Cancel:       baseCancel,
+		Tools:        nil, // Will be populated after initialization
+		EnhancedMode: enhancedMode,
+		wrapper:      enhancedWrapper,
+	}
+
+	// Set initial state
+	newConn.SetState(ConnectionStateConnecting)
+
+	// Wrap cancel to update state
+	cancel := func() {
+		newConn.SetState(ConnectionStateDisconnecting)
+		logger.Debug().Str("url", remote.URL).Msg("Cancelling connection context")
+		baseCancel()
+		newConn.SetState(ConnectionStateDisconnected)
+	}
+	newConn.Cancel = cancel
 
 	// Start client
 	logger.Debug().Str("url", remote.URL).Msg("Starting new MCP client")
-	if err := mcpClient.Start(connCtx); err != nil {
-		cancel()
-		return nil, fmt.Errorf("failed to start client: %w", err)
+	if enhancedMode {
+		if err := enhancedWrapper.Start(connCtx); err != nil {
+			cancel()
+			return nil, fmt.Errorf("failed to start client: %w", err)
+		}
+	} else {
+		if err := basicClient.Start(connCtx); err != nil {
+			cancel()
+			return nil, fmt.Errorf("failed to start client: %w", err)
+		}
 	}
 
 	// Initialize the client
@@ -85,90 +188,63 @@ func ConnectToRemoteServer(ctx context.Context, logger log.Logger, remote config
 		Name:    "cobrowser-agent",
 		Version: "1.0.0",
 	}
-	if _, err := mcpClient.Initialize(connCtx, initRequest); err != nil {
+	_, err = basicClient.Initialize(connCtx, initRequest)
+	if err != nil {
 		cancel()
-		mcpClient.Close()
+		if enhancedMode {
+			enhancedWrapper.Close()
+		} else {
+			basicClient.Close()
+		}
 		return nil, fmt.Errorf("failed to initialize client: %w", err)
 	}
 
 	// Get initial tools list
 	logger.Debug().Str("url", remote.URL).Msg("Listing tools from new MCP client")
 	toolsRequest := mcp.ListToolsRequest{}
-	toolsResult, err := mcpClient.ListTools(connCtx, toolsRequest)
+	toolsResult, err := basicClient.ListTools(connCtx, toolsRequest)
 	if err != nil {
 		cancel()
-		mcpClient.Close()
+		if enhancedMode {
+			enhancedWrapper.Close()
+		} else {
+			basicClient.Close()
+		}
 		return nil, fmt.Errorf("failed to list tools: %w", err)
 	}
 
-	// Create the new connection object
-	newConn := &MCPConnection{
-		Client: mcpClient,
-		URL:    remote.URL,
-		Ctx:    connCtx,
-		Cancel: cancel,
-		Tools:  toolsResult.Tools,
-	}
+	// Set tools and update state
+	newConn.mu.Lock()
+	newConn.Tools = toolsResult.Tools
+	newConn.mu.Unlock()
+	newConn.SetState(ConnectionStateConnected)
 
 	// Replace any existing connection
 	ConnectionsMutex.Lock()
-	connToReplace, existsNow := RemoteConnections[remote.URL]
-	var oldConnToCleanup *MCPConnection
-	if existsNow && connToReplace != nil {
-		if connToReplace != newConn {
-			logger.Warn().Str("url", remote.URL).Msg("Marking existing connection for cleanup.")
-			oldConnToCleanup = connToReplace
-		}
-	} else if alreadyConnected && existingConn != nil {
-		if existingConn != newConn {
-			logger.Info().Str("url", remote.URL).Msg("Marking previous connection for cleanup.")
-			oldConnToCleanup = existingConn
-		}
-	}
-
-	// Store the new connection
 	RemoteConnections[remote.URL] = newConn
 	ConnectionsMutex.Unlock()
 
-	// Clean up old connection asynchronously if necessary
-	if oldConnToCleanup != nil {
-		go func(connToClose *MCPConnection) {
-			logger.Info().Str("url", connToClose.URL).Msg("Starting asynchronous cleanup of old connection...")
-			time.Sleep(50 * time.Millisecond)
-			if connToClose.Cancel != nil {
-				logger.Info().Str("url", connToClose.URL).Msg("Asynchronously cancelling old connection context.")
-				connToClose.Cancel()
-			}
-			if connToClose.Client != nil {
-				logger.Info().Str("url", connToClose.URL).Msg("Asynchronously closing old connection client.")
-				connToClose.Client.Close()
-			}
-			logger.Info().Str("url", connToClose.URL).Msg("Asynchronous cleanup of old connection finished.")
-		}(oldConnToCleanup)
-	}
-
-	logger.Info().
-		Str("url", remote.URL).
-		Int("tool_count", len(newConn.Tools)).
-		Msg("Successfully established and stored new MCP connection")
+	// Success
+	toolCount := len(toolsResult.Tools)
+	logger.Info().Int("tool_count", toolCount).Str("url", remote.URL).Msg("Successfully established and stored new MCP connection")
 
 	return newConn, nil
 }
 
-// CleanupConnections closes all active connections
+// CleanupConnections closes all active connections and clears the map
 func CleanupConnections(logger log.Logger) {
 	ConnectionsMutex.Lock()
 	defer ConnectionsMutex.Unlock()
 
 	for url, conn := range RemoteConnections {
-		if conn.Cancel != nil {
+		if conn != nil && conn.Cancel != nil {
+			logger.Debug().Str("url", url).Msg("Cleaning up connection")
 			conn.Cancel()
 		}
-		if conn.Client != nil {
-			conn.Client.Close()
-		}
-		delete(RemoteConnections, url)
 	}
 
-	logger.Info().Msg("All connections cleaned up")
+	// Clear the map
+	for key := range RemoteConnections {
+		delete(RemoteConnections, key)
+	}
 }

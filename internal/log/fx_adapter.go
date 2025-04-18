@@ -26,103 +26,161 @@ func NewFxZerologAdapter(logger Logger) *FxZerologAdapter {
 func (l *FxZerologAdapter) LogEvent(event fxevent.Event) {
 	switch e := event.(type) {
 	case *fxevent.OnStartExecuting:
-		l.Logger.Debug().Str("callee", e.FunctionName).Str("caller", e.CallerName).Msg("OnStart hook executing")
+		// Only log start hooks at debug level when they have a caller name
+		if e.CallerName != "" {
+			l.Logger.Debug().
+				Str("callee", e.FunctionName).
+				Str("caller", e.CallerName).
+				Msg("OnStart hook executing")
+		}
 	case *fxevent.OnStartExecuted:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Str("callee", e.FunctionName).Str("caller", e.CallerName).Msg("OnStart hook failed")
-		} else {
-			l.Logger.Debug().Str("callee", e.FunctionName).Str("caller", e.CallerName).Dur("runtime", e.Runtime).Msg("OnStart hook executed")
+			l.Logger.Error().
+				Err(e.Err).
+				Str("callee", e.FunctionName).
+				Str("caller", e.CallerName).
+				Msg("OnStart hook failed")
+		} else if e.CallerName != "" {
+			// Only log successful executions with caller info
+			l.Logger.Debug().
+				Str("callee", e.FunctionName).
+				Str("caller", e.CallerName).
+				Dur("runtime", e.Runtime).
+				Msg("OnStart hook executed")
 		}
 	case *fxevent.OnStopExecuting:
-		l.Logger.Debug().Str("callee", e.FunctionName).Str("caller", e.CallerName).Msg("OnStop hook executing")
+		// Only log stop hooks at debug level when they have a caller name
+		if e.CallerName != "" {
+			l.Logger.Debug().
+				Str("callee", e.FunctionName).
+				Str("caller", e.CallerName).
+				Msg("OnStop hook executing")
+		}
 	case *fxevent.OnStopExecuted:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Str("callee", e.FunctionName).Str("caller", e.CallerName).Msg("OnStop hook failed")
-		} else {
-			l.Logger.Debug().Str("callee", e.FunctionName).Str("caller", e.CallerName).Dur("runtime", e.Runtime).Msg("OnStop hook executed")
+			l.Logger.Error().
+				Err(e.Err).
+				Str("callee", e.FunctionName).
+				Str("caller", e.CallerName).
+				Msg("OnStop hook failed")
+		} else if e.CallerName != "" {
+			// Only log successful executions with caller info
+			l.Logger.Debug().
+				Str("callee", e.FunctionName).
+				Str("caller", e.CallerName).
+				Dur("runtime", e.Runtime).
+				Msg("OnStop hook executed")
 		}
 	case *fxevent.Supplied:
-		// Suppress these noisy logs unless debugging Fx directly
-		if z, ok := l.Logger.(*zerologLogger); ok && z.logger.GetLevel() <= zerolog.DebugLevel {
-			if e.Err != nil {
-				l.Logger.Debug().Err(e.Err).Str("type", e.TypeName).Str("module", e.ModuleName).Msg("supplied")
-			} else {
-				l.Logger.Debug().Str("type", e.TypeName).Str("module", e.ModuleName).Msg("supplied")
-			}
-		}
+		// Suppress these noisy logs completely - they're not useful in production
+		// and can be enabled by setting log level to trace if needed
+		return
 	case *fxevent.Provided:
-		// Slightly less noisy than Supplied, keep at Debug.
-		if e.Err != nil {
-			l.Logger.Debug().Err(e.Err).Strs("output_types", e.OutputTypeNames).Str("module", e.ModuleName).Msg("provided")
-		} else {
-			l.Logger.Debug().Strs("output_types", e.OutputTypeNames).Str("module", e.ModuleName).Msg("provided")
+		// Only log at trace level (effectively suppressed)
+		if z, ok := l.Logger.(*zerologLogger); ok && z.logger.GetLevel() <= zerolog.TraceLevel {
+			if e.Err != nil {
+				l.Logger.Debug().
+					Err(e.Err).
+					Strs("output_types", e.OutputTypeNames).
+					Str("module", e.ModuleName).
+					Msg("provided")
+			} else {
+				l.Logger.Debug().
+					Strs("output_types", e.OutputTypeNames).
+					Str("module", e.ModuleName).
+					Msg("provided")
+			}
 
-			// Specifically log the logger type when provided, similar to the guide example
+			// Special case for our logger
 			for _, typeName := range e.OutputTypeNames {
-				if typeName == "*zap.Logger" || typeName == "log.Logger" || typeName == "*log.zerologLogger" { // Adjust if your type name is different
-					l.Logger.Info().Str("type", typeName).Str("constructor", e.ConstructorName).Msg("Logger provided")
+				if typeName == "log.Logger" {
+					l.Logger.Info().
+						Str("type", typeName).
+						Str("constructor", e.ConstructorName).
+						Msg("Logger provided")
 				}
 			}
 		}
 	case *fxevent.Replaced:
-		// Also noisy, keep at Debug.
-		if e.Err != nil {
-			l.Logger.Debug().Err(e.Err).Strs("output_types", e.OutputTypeNames).Str("module", e.ModuleName).Msg("replaced")
-		} else {
-			l.Logger.Debug().Strs("output_types", e.OutputTypeNames).Str("module", e.ModuleName).Msg("replaced")
-		}
+		// Suppress these noisy logs
+		return
 	case *fxevent.Decorated:
-		// Also noisy, keep at Debug.
-		if e.Err != nil {
-			l.Logger.Debug().Err(e.Err).Strs("output_types", e.OutputTypeNames).Str("module", e.ModuleName).Msg("decorated")
-		} else {
-			l.Logger.Debug().Strs("output_types", e.OutputTypeNames).Str("decorator", e.DecoratorName).Str("module", e.ModuleName).Msg("decorated")
-		}
+		// Suppress these noisy logs
+		return
 	case *fxevent.Invoking:
-		// Keep Invoking logs at Debug level.
-		l.Logger.Debug().Str("function", e.FunctionName).Str("module", e.ModuleName).Msg("invoking")
+		// Only log at debug level for non-empty modules
+		if e.ModuleName != "" {
+			l.Logger.Debug().
+				Str("function", e.FunctionName).
+				Str("module", e.ModuleName).
+				Msg("invoking")
+		}
 	case *fxevent.Invoked:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Str("function", e.FunctionName).Str("module", e.ModuleName).Str("trace", e.Trace).Msg("invoke failed")
-		} else {
-			// Keep successful invokes at Debug level.
-			l.Logger.Debug().Str("function", e.FunctionName).Str("module", e.ModuleName).Msg("invoked")
+			l.Logger.Error().
+				Err(e.Err).
+				Str("function", e.FunctionName).
+				Str("module", e.ModuleName).
+				Str("trace", e.Trace).
+				Msg("invoke failed")
+		} else if e.ModuleName != "" {
+			// Only log successful invokes at debug level for non-empty modules
+			l.Logger.Debug().
+				Str("function", e.FunctionName).
+				Str("module", e.ModuleName).
+				Msg("invoked")
 		}
 	case *fxevent.Stopping:
-		l.Logger.Info().Str("signal", e.Signal.String()).Msg("received signal")
+		l.Logger.Info().
+			Str("signal", e.Signal.String()).
+			Msg("received signal")
 	case *fxevent.Stopped:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Msg("stop failed")
+			l.Logger.Error().
+				Err(e.Err).
+				Msg("stop failed")
 		} else {
 			l.Logger.Info().Msg("stopped")
 		}
 	case *fxevent.RollingBack:
-		l.Logger.Error().Err(e.StartErr).Msg("start failed, rolling back")
+		l.Logger.Error().
+			Err(e.StartErr).
+			Msg("start failed, rolling back")
 	case *fxevent.RolledBack:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Msg("rollback failed")
+			l.Logger.Error().
+				Err(e.Err).
+				Msg("rollback failed")
 		} else {
 			l.Logger.Info().Msg("rolled back")
 		}
 	case *fxevent.Started:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Msg("start failed")
+			l.Logger.Error().
+				Err(e.Err).
+				Msg("start failed")
 		} else {
 			l.Logger.Info().Msg("started")
 		}
 	case *fxevent.LoggerInitialized:
 		if e.Err != nil {
-			l.Logger.Error().Err(e.Err).Msg("custom logger initialization failed")
+			l.Logger.Error().
+				Err(e.Err).
+				Msg("custom logger initialization failed")
 		} else {
 			// Use the provided constructor name if available.
 			if e.ConstructorName != "" {
-				l.Logger.Info().Str("function", e.ConstructorName).Msg("initialized custom fxevent.Logger")
+				l.Logger.Info().
+					Str("function", e.ConstructorName).
+					Msg("initialized custom fxevent.Logger")
 			} else {
 				l.Logger.Info().Msg("initialized custom fxevent.Logger")
 			}
 		}
 	default:
-		// Log unexpected event types
-		l.Logger.Warn().Str("type", fmt.Sprintf("%T", event)).Msg("received unknown Fx event")
+		// Don't log unknown event types at warning level - it's just noise
+		l.Logger.Debug().
+			Str("type", fmt.Sprintf("%T", event)).
+			Msg("received unknown Fx event")
 	}
 }

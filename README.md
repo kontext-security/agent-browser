@@ -74,7 +74,7 @@ agent-browser
 
 **Windows**
 ```bash
-scoop bucket add https://github.com/cob-packages/scoop-agent-browser
+scoop bucket add agent-browser https://github.com/cob-packages/scoop-agent-browser
 scoop install agent-browser
 agent-browser
 ```

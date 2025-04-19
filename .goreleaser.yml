@@ -171,7 +171,7 @@ brews:
       name: cobrowser
       email: go@cobrowser.xyz
     homepage: "https://cobrowser.xyz"
-    description: "a browser for agents"
+    description: "Performant MCP aggregator"
 scoops:
  - name: agent-browser
    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
@@ -190,7 +190,7 @@ scoops:
      name: cobrowser
      email: go@cobrowser.xyz
    homepage: "https://cobrowser.xyz"
-   description: "a browser for agents"
+   description: "Performant MCP aggregator"
    license: MIT
 archives:
   - id: release/version

@@ -34,7 +34,6 @@ Agent Browser eliminates the need to configure each MCP server in every client. 
     <td>
       <table>
         <tr>
-          <td width="2" bgcolor="#f0a3a3">&nbsp;</td>
           <td>
             ✓ Add new server in Cursor<br>
             ✓ Add new server in Windsurf Client<br>
@@ -48,7 +47,6 @@ Agent Browser eliminates the need to configure each MCP server in every client. 
     <td>
       <table>
         <tr>
-          <td width="2" bgcolor="#a3d7a3">&nbsp;</td>
           <td>
             ✓ Add new server once in Agent Browser UI<br>
             ✓ Update once in Agent Browser when server changes

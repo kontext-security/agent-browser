@@ -32,19 +32,19 @@ Agent Browser eliminates the need to configure each MCP server in every client. 
   </tr>
   <tr>
     <td valign="top" style="border-left: 4px solid #d9534f; padding-left: 15px;">
-      <ol>
-        <li>Add new server in Cursor</li>
-        <li>Add new server in Windsurf Client</li>
-        <li>Add new server in Claude Client</li>
-        <li>Repeat for each additional client</li>
-        <li>Update all clients when server changes</li>
-      </ol>
+      <ul style="list-style-type: none; padding-left: 0;">
+        <li>✓ Add new server in Cursor</li>
+        <li>✓ Add new server in Windsurf Client</li>
+        <li>✓ Add new server in Claude Client</li>
+        <li>✓ Repeat for each additional client</li>
+        <li>✓ Update all clients when server changes</li>
+      </ul>
     </td>
     <td valign="top" style="border-left: 4px solid #5cb85c; padding-left: 15px;">
-      <ol>
-        <li>Add new server once in Agent Browser UI</li>
-        <li>Update once in Agent Browser when server changes</li>
-      </ol>
+      <ul style="list-style-type: none; padding-left: 0;">
+        <li>✓ Add new server once in Agent Browser UI</li>
+        <li>✓ Update once in Agent Browser when server changes</li>
+      </ul>
     </td>
   </tr>
 </table>

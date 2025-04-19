@@ -27,24 +27,34 @@ Agent Browser eliminates the need to configure each MCP server in every client. 
 <div align="center">
 <table>
   <tr>
-    <th align="center">Without Agent Browser</th>
-    <th align="center">With Agent Browser</th>
+    <th>Without Agent Browser</th>
+    <th>With Agent Browser</th>
   </tr>
   <tr>
-    <td valign="top" style="border-left: 4px solid #d9534f; padding-left: 15px;">
-      <ul style="list-style-type: none; padding-left: 0;">
-        <li>✓ Add new server in Cursor</li>
-        <li>✓ Add new server in Windsurf Client</li>
-        <li>✓ Add new server in Claude Client</li>
-        <li>✓ Repeat for each additional client</li>
-        <li>✓ Update all clients when server changes</li>
-      </ul>
+    <td>
+      <table>
+        <tr>
+          <td width="2" bgcolor="#f0a3a3">&nbsp;</td>
+          <td>
+            ✓ Add new server in Cursor<br>
+            ✓ Add new server in Windsurf Client<br>
+            ✓ Add new server in Claude Client<br>
+            ✓ Repeat for each additional client<br>
+            ✓ Update all clients when server changes
+          </td>
+        </tr>
+      </table>
     </td>
-    <td valign="top" style="border-left: 4px solid #5cb85c; padding-left: 15px;">
-      <ul style="list-style-type: none; padding-left: 0;">
-        <li>✓ Add new server once in Agent Browser UI</li>
-        <li>✓ Update once in Agent Browser when server changes</li>
-      </ul>
+    <td>
+      <table>
+        <tr>
+          <td width="2" bgcolor="#a3d7a3">&nbsp;</td>
+          <td>
+            ✓ Add new server once in Agent Browser UI<br>
+            ✓ Update once in Agent Browser when server changes
+          </td>
+        </tr>
+      </table>
     </td>
   </tr>
 </table>

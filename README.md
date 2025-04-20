@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/github/v/release/co-browser/agent-browser?label=version)
 ![License](https://img.shields.io/badge/license-MIT-green)
 [![Twitter URL](https://img.shields.io/twitter/url/https/twitter.com/cobrowser.svg?label=Follow%20%40cobrowser)](https://x.com/cobrowser)
-[![Discord](https://img.shields.io/discord/1351569878116470928?logo=discord&logoColor=white&label=discord&color=white)](https://discord.gg/5rXvx94j6Z)
+[![Discord](https://img.shields.io/discord/1351569878116470928?logo=discord&logoColor=white&label=discord&color=white)](https://discord.gg/gw9UpFUhyY)
 
 
 **Connect all your MCP clients to a single endpoint that manages all your MCP servers**

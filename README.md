@@ -8,7 +8,7 @@
 [![Discord](https://img.shields.io/discord/1351569878116470928?logo=discord&logoColor=white&label=discord&color=white)](https://discord.gg/gw9UpFUhyY)
 
 
-**Connect all your MCP clients to a single endpoint that manages all your MCP servers**
+**Accelerate development by managing all your MCP server in one place**
 
 [Installation](#installation) •
 [Client Integration](#client-integration) •
@@ -162,7 +162,15 @@ The Agent Browser exposes a REST API for integration. For details on accessing t
 
 ## Future Direction
 
-We plan to expand Agent Browser to support additional protocols like A2A and ACP, alongside MCP.
+### Protocol Support Implementation
+
+We plan to expand Agent Browser to support additional protocols alongside MCP.
+
+#### Future Tasks
+
+- [ ] Add A2A protocol support
+- [ ] Add ACP protocol support
+- [ ] Implement protocol auto-detection
 
 ```
       Client
@@ -174,6 +182,12 @@ We plan to expand Agent Browser to support additional protocols like A2A and ACP
   ▼      ▼      ▼
  MCP    A2A    ACP  ...
 ```
+
+### Relevant Files
+
+- `/internal/mcp` - MCP protocol implementation
+- `/internal/web` - Web server and UI components
+- `/internal/config` - Configuration management
 
 ---
 

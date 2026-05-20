@@ -2,13 +2,15 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/github/v/release/co-browser/agent-browser?label=version)
+![Version](https://img.shields.io/github/v/release/kontext-security/agent-browser?label=version)
 ![License](https://img.shields.io/badge/license-MIT-green)
-[![Twitter URL](https://img.shields.io/twitter/url/https/twitter.com/cobrowser.svg?label=Follow%20%40cobrowser)](https://x.com/cobrowser)
+[![X](https://img.shields.io/badge/follow-%40kontextsecurity-152822?style=social)](https://x.com/kontextsecurity)
 [![Discord](https://img.shields.io/discord/1351569878116470928?logo=discord&logoColor=white&label=discord&color=white)](https://discord.gg/gw9UpFUhyY)
 
 
 **Accelerate development by managing all your MCP server in one place**
+
+Maintained by [Kontext](https://kontext.security), the runtime authorization platform for tool-using AI agents.
 
 [Installation](#installation) •
 [Client Integration](#client-integration) •
@@ -22,6 +24,8 @@
 ## Overview
 
 Agent Browser eliminates the need to configure each MCP server in every client. Connect your clients once to Agent Browser, and it will manage all your Server-Sent Events (SSE) MCP servers for you.
+
+Agent Browser centralizes MCP connectivity. For production agent systems, pair that connectivity layer with runtime authorization and scoped credentials so agents can only use MCP tools that match the current user, task, and policy. See Kontext's guides to [MCP security](https://kontext.security/content/mcp-security-risks-best-practices) and [AI agent runtime authorization](https://kontext.security/content/what-is-ai-agent-runtime-authorization).
 
 <div align="center">
 <table>
@@ -90,7 +94,7 @@ agent-browser
 <summary><b>Direct Download</b></summary>
 <br>
 
-You can also download the latest release directly from [GitHub Releases](https://github.com/co-browser/agent-browser/releases):
+You can also download the latest release directly from [GitHub Releases](https://github.com/kontext-security/agent-browser/releases):
 
 | Platform | Architecture | Download |
 |----------|--------------|----------|
@@ -136,7 +140,7 @@ Once your client is connected to Agent Browser, you can add or remove MCP server
 <summary><b>View Project Structure</b></summary>
 <br>
 
-```
+```text
 /cmd             - Application entry points
 /internal
   /app           - Core application setup with Fx
@@ -172,7 +176,7 @@ We plan to expand Agent Browser to support additional protocols alongside MCP.
 - [ ] Add ACP protocol support
 - [ ] Implement protocol auto-detection
 
-```
+```text
       Client
          │
          ▼
@@ -201,7 +205,7 @@ We plan to expand Agent Browser to support additional protocols alongside MCP.
 
 ```bash
 # Clone the repository
-git clone https://github.com/co-browser/agent-browser.git
+git clone https://github.com/kontext-security/agent-browser.git
 cd agent-browser
 
 # Install development tools
@@ -217,4 +221,4 @@ The application will be available at `http://localhost:8080`.
 
 ## Support
 
-For issues or inquiries: [cobrowser.xyz](https://cobrowser.xyz)
+For issues or inquiries: [kontext.security](https://kontext.security)
